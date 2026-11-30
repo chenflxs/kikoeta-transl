@@ -350,14 +350,16 @@ def _load_master_key(*, create: bool = True) -> bytes | None:
         forced = ""
 
     # Reuse an existing key from either backend first so ciphertext written by
-    # an earlier install (or after a backend change) stays readable.
+    # an earlier install (or after a backend change) stays readable. An explicit
+    # KT_SECRET_BACKEND pins the backend so tests and embedded installs stay
+    # predictable.
     remembered = _read_backend()
-    order = [forced] if forced else (
-        ["keyring", "file"] if remembered != "file" else ["file", "keyring"]
-    )
-    for kind in ("keyring", "file"):
-        if kind not in order:
-            order.append(kind)
+    if forced:
+        order = [forced]
+    elif remembered:
+        order = [remembered, "file" if remembered == "keyring" else "keyring"]
+    else:
+        order = ["keyring", "file"]
     for kind in order:
         key = _read_key_file() if kind == "file" else _read_keyring_key()
         if key is not None:
@@ -370,9 +372,9 @@ def _load_master_key(*, create: bool = True) -> bytes | None:
 
     if remembered:
         # The previously used key is gone, so the ciphertext on disk is
-        # readable by nobody. Refuse to mint a replacement here: a save would
-        # then overwrite every stored credential with an empty value. Say how
-        # to recover, or how to start over deliberately.
+        # readable by nobody. Never mint a replacement here: a save would then
+        # silently orphan every stored credential. Say how to recover, or how
+        # to start over deliberately.
         raise MasterKeyMissing(
             "原先的凭据主密钥不可用（系统密钥环或 engine/data/.secret.key）。"
             "请恢复或解锁主密钥后重试；如需重新填写所有凭据，"
@@ -383,12 +385,16 @@ def _load_master_key(*, create: bool = True) -> bytes | None:
         key = _create_key_file()
         _write_backend("file")
         return key
+    if forced == "keyring":
+        key = _create_keyring_key()
+        if key is None:
+            raise MasterKeyUnavailable("KT_SECRET_BACKEND=keyring 指定的系统密钥环不可用。")
+        _write_backend("keyring")
+        return key
     key = _create_keyring_key()
     if key is not None:
         _write_backend("keyring")
         return key
-    if forced == "keyring":
-        raise MasterKeyUnavailable("KT_SECRET_BACKEND=keyring 指定的系统密钥环不可用。")
     key = _create_key_file()
     _write_backend("file")
     _warn("系统密钥环不可用，已改用本地密钥文件保存主密钥。")

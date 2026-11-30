@@ -283,7 +283,14 @@ class Handler(BaseHTTPRequestHandler):
                 request = JobRequest(
                     files=files,
                     flags=StageFlags(
-                        enable_correct=True,
+                        # Absent means use the server-side default, which the
+                        # remote settings console can change.
+                        enable_correct=bool(
+                            flags_raw.get(
+                                "enable_correct",
+                                load_settings().flags.enable_correct,
+                            )
+                        ),
                         enable_translate=bool(flags_raw.get("enable_translate", True)),
                     ),
                     settings_override=override,

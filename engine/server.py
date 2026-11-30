@@ -30,8 +30,14 @@ from kt.recent import (
     delete_translation_cache,
     list_recent_jobs,
 )
-from kt.settings import DEFAULT_REMOTE_PASSWORD, load_settings, save_settings
+from kt.settings import (
+    DEFAULT_REMOTE_PASSWORD,
+    load_settings,
+    merge_settings,
+    save_settings,
+)
 from kt.secure_store import SecretStoreError, ensure_dependencies
+from kt.remote_crypto import decrypt_field
 from kt.stages.correct import test_correct
 from kt.llama_runtime import LLAMA_RUNTIME
 from kt.tools import (
@@ -49,7 +55,7 @@ CRISPASR_UPDATER = CrispAsrUpdater(MANAGER.tool_update_guard)
 HOST = "127.0.0.1"
 PORT = 18765
 PUBLIC_PORT = 2370
-API_REVISION = 8
+API_REVISION = 10
 CONTROL_JSON_MAX_BYTES = 2 * 1024 * 1024
 REMOTE_JOB_JSON_MAX_BYTES = 64 * 1024 * 1024
 JSON_READ_TIMEOUT_SECONDS = 30
@@ -90,6 +96,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/v1/health":
             self._json({"ok": True, "name": "kikoeta-transl", "revision": API_REVISION, "service": "remote"})
+            return
+        if path == "/api/v1/settings":
+            self._json(_remote_settings_payload())
             return
         if path == "/api/v1/cache":
             self._remote_cache_list()
@@ -174,6 +183,35 @@ class Handler(BaseHTTPRequestHandler):
                 self._error(500, f"无法加密保存设置：{exc}")
                 return
             self._json(settings.to_dict())
+            return
+        if path == "/api/v1/settings":
+            payload = self._read_json()
+            if payload is None:
+                return
+            try:
+                current = load_settings()
+                patch = _remote_settings_patch(payload)
+                translate_patch = patch.get("translate")
+                openai_patch = (
+                    translate_patch.get("openai")
+                    if isinstance(translate_patch, dict)
+                    else None
+                )
+                _drop_empty_model_fields(patch.get("correct"))
+                _drop_empty_model_fields(openai_patch)
+                # api_key 由客户端用登录口令派生密钥加密后传输，先解密再合并
+                _decrypt_api_key(patch.get("correct"), current.remote_password)
+                _decrypt_api_key(openai_patch, current.remote_password)
+                settings = merge_settings(current, patch)
+                _validate_remote_settings(settings, patch)
+                save_settings(settings)
+            except ValueError as exc:
+                self._error(400, str(exc))
+                return
+            except SecretStoreError as exc:
+                self._error(500, f"无法加密保存设置：{exc}")
+                return
+            self._json(_remote_settings_payload())
             return
         self._error(404, "not found")
 
@@ -797,6 +835,135 @@ def _remote_file_name(value: object, source_url: str, index: int) -> str:
     if not name and source_url:
         name = Path(unquote(urlparse(source_url).path)).name
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(" .") or f"input_{index}"
+
+
+# Remote clients may adjust only the switches and model endpoints that affect
+# correction/translation. Other settings stay owned by the desktop UI so a
+# network client cannot overwrite ASR, output or credential configuration.
+_REMOTE_SETTINGS_ALLOWED = {
+    "flags": {
+        "enable_correct": None,
+        "enable_translate": None,
+    },
+    "correct": {
+        "provider": None,
+        "base_url": None,
+        "model": None,
+        "api_key": None,
+    },
+    "translate": {
+        "provider": None,
+        "enable_thinking": None,
+        "index_compat": None,
+        "openai": {
+            "base_url": None,
+            "model": None,
+            "api_key": None,
+        },
+    },
+}
+
+
+def _model_configured(model: object) -> bool:
+    """模型配置是否完整（接口地址、模型名称、API Key 均非空）。"""
+    return all(
+        str(getattr(model, field, "") or "").strip()
+        for field in ("base_url", "model", "api_key")
+    )
+
+
+def _remote_settings_payload() -> dict:
+    """远程接口只返回开关和“是否已配置”，不回传模型地址 / 名称 / 密钥。"""
+    settings = load_settings()
+    return {
+        "flags": {
+            "enable_correct": settings.flags.enable_correct,
+            "enable_translate": settings.flags.enable_translate,
+        },
+        "correct": {
+            "provider": settings.correct.provider,
+            "configured": _model_configured(settings.correct),
+        },
+        "translate": {
+            "provider": settings.translate.provider,
+            "enable_thinking": settings.translate.enable_thinking,
+            "index_compat": settings.translate.index_compat,
+            "openai": {
+                "configured": _model_configured(settings.translate.openai),
+            },
+        },
+    }
+
+
+def _drop_empty_model_fields(group: object) -> None:
+    """空字符串表示沿用已有配置：旧版客户端会把空字段回传，这里忽略以免误清空。"""
+    if not isinstance(group, dict):
+        return
+    for field in ("base_url", "model", "api_key"):
+        value = group.get(field)
+        if isinstance(value, str) and not value.strip():
+            group.pop(field, None)
+
+
+def _decrypt_api_key(group: object, password: str) -> None:
+    if not isinstance(group, dict):
+        return
+    value = group.get("api_key")
+    if isinstance(value, str) and value:
+        group["api_key"] = decrypt_field(value, password)
+
+
+def _require_complete_group(label: str, group: object, patch: object) -> None:
+    """改动接口地址或 API Key 时，必须三项一起配齐；只改模型名称可以单独保存。"""
+    if not isinstance(patch, dict):
+        return
+    touched = any(
+        str(patch.get(field) or "").strip() for field in ("base_url", "api_key")
+    )
+    if touched and not _model_configured(group):
+        raise ValueError(
+            f"修改{label}的接口地址或 API Key 时，"
+            "需要同时填写接口地址、模型名称和 API Key"
+        )
+
+
+def _validate_remote_settings(settings: AppSettings, patch: dict) -> None:
+    """校验合并后的设置；不满足条件时抛 ValueError 或退回关闭 Index 兼容。"""
+    translate_patch = patch.get("translate") if isinstance(patch, dict) else None
+    openai_patch = (
+        translate_patch.get("openai") if isinstance(translate_patch, dict) else None
+    )
+    _require_complete_group("翻译模型", settings.translate.openai, openai_patch)
+    _require_complete_group("矫正模型", settings.correct, patch.get("correct"))
+    configured = _model_configured(settings.translate.openai)
+    requested = (
+        translate_patch.get("index_compat")
+        if isinstance(translate_patch, dict)
+        else None
+    )
+    if requested is True and not configured:
+        raise ValueError(
+            "启用 Index 兼容模式前，请先完整填写翻译模型的接口地址、模型名称和 API Key"
+        )
+    if settings.translate.index_compat and not configured:
+        # 翻译模型信息不完整时，保存后自动退回关闭状态
+        settings.translate.index_compat = False
+
+
+def _remote_settings_patch(raw: object, allowed: dict | None = None) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError("settings must be an object")
+    allowed = _REMOTE_SETTINGS_ALLOWED if allowed is None else allowed
+    result: dict = {}
+    for key, sub in allowed.items():
+        if key not in raw:
+            continue
+        value = raw[key]
+        if sub is None:
+            result[key] = value
+        else:
+            result[key] = _remote_settings_patch(value, sub)
+    return result
 
 
 def _remote_settings_override(raw: object) -> dict:

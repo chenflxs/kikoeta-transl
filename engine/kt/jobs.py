@@ -287,9 +287,19 @@ class JobManager:
             settings = job.settings
             if job.cleanup_paths:
                 settings = replace(settings, output=replace(settings.output, directory=str(file_dir / "outputs")))
+            track_paths = job.cache_context.get("track_paths")
+            use_track_paths = (
+                isinstance(track_paths, list)
+                and len(track_paths) == len(job.files)
+                and all(isinstance(item, str) and item.strip() for item in track_paths)
+            )
+            sibling_paths = track_paths if use_track_paths else job.files
+            display_path = track_paths[index] if use_track_paths else ""
             return process_file(path=path, settings=settings, flags=job.flags,
                                 job_dir=file_dir, emit=emit, stop_event=job.stop_event,
-                                additional_context=job.additional_context)
+                                additional_context=job.additional_context,
+                                sibling_paths=sibling_paths,
+                                display_path=display_path)
         except Exception as exc:
             error = str(exc) or type(exc).__name__
             emit("file_error", file=path, error=error)

@@ -3,9 +3,11 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 from threading import Event
+from typing import Sequence
 
 from .cancellation import TaskCancelled, raise_if_cancelled
 from .cleanup import cleanup_intermediates
+from .context_hints import build_asr_context_hint, build_correction_reference_context
 from .events import EmitFn
 from .models import AppSettings, Cue, FileKind, FileResult, StageFlags
 from .paths import MEDIA_EXTS, SUBTITLE_EXTS
@@ -37,8 +39,11 @@ def process_file(
     stop_event: Event | None = None,
     *,
     additional_context: str = "",
+    sibling_paths: Sequence[str | Path] = (),
+    display_path: str = "",
 ) -> FileResult:
     kind = detect_kind(path)
+    metadata_path = display_path or path
     result = FileResult(path=path, kind=kind)
     wav = None
     workspace = job_dir / "gt"
@@ -61,6 +66,11 @@ def process_file(
             emit("status", file=path, stage="asr", message="ASR 听写")
             result.stage = "asr"
             from .stages.asr import transcribe_wav
+            asr_context_hint = build_asr_context_hint(
+                metadata_path,
+                additional_context,
+                sibling_paths,
+            )
             cues = transcribe_wav(
                 wav,
                 job_dir,
@@ -68,6 +78,7 @@ def process_file(
                 emit=emit,
                 file=path,
                 stop_event=stop_event,
+                context_hint=asr_context_hint,
             )
             _raise_if_stopped(stop_event)
             if not cues:
@@ -122,10 +133,11 @@ def process_file(
                 emit("status", file=path, stage="correcting", message="矫正")
                 result.stage = "correcting"
                 correction_review = CorrectionReview(source_file=path)
-                reference_context = (
-                    "任务附加资料（用来理解台本、设定和术语。只处理目标字幕，沿用要求的输出格式）：\n"
-                    + additional_context
-                ) if additional_context else ""
+                reference_context = build_correction_reference_context(
+                    metadata_path,
+                    additional_context,
+                    sibling_paths,
+                )
                 cues = correct_cues(
                     cues,
                     settings,

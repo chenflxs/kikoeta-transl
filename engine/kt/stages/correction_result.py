@@ -12,6 +12,12 @@ from ..models import Cue
 
 
 _JSON_FENCE = re.compile(r"(`{3,}|~{3,})[ \t]*(?:json)?[ \t]*\n", re.IGNORECASE)
+_KANA_RE = re.compile(r"[ぁ-ゖゝ-ゟァ-ヺヽ-ヿㇰ-ㇿ]")
+_ZH_FUNC_RE = re.compile(r"[的了是在我你这那吗吧啊呢么怎为因所她他们没会要就都还把被给很太真哦呢嘛]")
+_MARKER_RE = re.compile(
+    r"(?:[〔【\[](?:聞き取り不明|听不清|聽不清|听写待核)[〕】\]]|(?:^|\s)(?:注：|原文：|修改为：))"
+)
+_TIMESTAMP_RE = re.compile(r"(?:-->|\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\])")
 
 
 @dataclass
@@ -20,6 +26,21 @@ class CorrectionDecision:
     needs_review: bool = False
     reason: str = ""
     assessed: bool = False
+
+
+def _decode_json_array(normalized: str, json_text: str, fence_present: bool) -> object:
+    try:
+        return json.loads(json_text)
+    except json.JSONDecodeError as exc:
+        if not fence_present:
+            start = normalized.find("[")
+            end = normalized.rfind("]")
+            if start != -1 and end > start:
+                try:
+                    return json.loads(normalized[start : end + 1])
+                except json.JSONDecodeError:
+                    pass
+        raise exc
 
 
 def parse_correction_response(
@@ -39,7 +60,7 @@ def parse_correction_response(
         if closing.startswith(marker) and not closing.strip(marker[0]):
             json_text = before_closing
     try:
-        payload = json.loads(json_text)
+        payload = _decode_json_array(normalized, json_text, fence is not None)
     except json.JSONDecodeError as exc:
         if fence is not None:
             raise RuntimeError(f"矫正模型返回了无效 JSON（第 {exc.lineno} 行，第 {exc.colno} 列）") from exc
@@ -70,28 +91,48 @@ def parse_correction_response(
             decision.text = cue.message
             decision.needs_review = True
             decision.reason = "模型返回空正文，保留原文待回听"
-        elif decision.needs_review:
-            decision.text = cue.message
-            decision.reason = decision.reason or "模型无法仅凭文本确定原文，保留待回听"
         elif decision.text != cue.message:
-            if not _layout_matches_with_noise_cleanup(cue.message, decision.text):
+            rejection = _validate_candidate_change(cue.message, decision.text)
+            if rejection is not None:
                 decision.text = cue.message
                 decision.needs_review = True
-                decision.reason = "候选修改了标点、符号、空白或换行，未采用，需复核"
-            elif _is_nonverbal(cue.message):
-                decision.text = cue.message
-                decision.needs_review = True
-                decision.reason = "候选改写了纯气声或语气词，未采用，需回听"
+                decision.reason = rejection
             elif decision.assessed and not decision.reason.strip():
-                decision.text = cue.message
-                decision.needs_review = True
-                decision.reason = "候选未提供纠错依据，保留原文待复核"
-        if "\ufffd" in decision.text or re.search(
-            r"[〔【\[](?:聞き取り不明|听不清|聽不清|听写待核)[〕】\]]", decision.text
-        ):
+                decision.reason = "模型已修正"
+        if decision.needs_review and not decision.reason.strip():
+            decision.reason = "模型标记需复核"
+        if "\ufffd" in decision.text or _MARKER_RE.search(decision.text):
             decision.needs_review = True
             decision.reason = decision.reason or "仍含损坏字符或听不清标记，需回听确认"
     return decisions
+
+
+def _validate_candidate_change(source: str, candidate: str) -> str | None:
+    """Validate a candidate text correction without blocking legitimate fixes."""
+    if source.count("\n") != candidate.count("\n"):
+        return "候选修改了换行结构，未采用，需复核"
+    src_stripped, removed_noise = _strip_repeated_symbol_noise(source)
+    cand_stripped, _ = _strip_repeated_symbol_noise(candidate)
+    if _is_nonverbal(source):
+        # Allow pure repeated-symbol noise stripping on nonverbal lines, reject other edits.
+        if not (removed_noise and cand_stripped.strip() == src_stripped.strip()):
+            return "候选改写了纯气声或语气词，未采用，需回听"
+    if _TIMESTAMP_RE.search(candidate) or "```" in candidate or _MARKER_RE.search(candidate):
+        return "候选包含时间戳、代码块或注释标记，未采用，需复核"
+    if (
+        _KANA_RE.search(source)
+        and len(source.strip()) >= 8
+        and not _KANA_RE.search(candidate)
+        and _ZH_FUNC_RE.search(candidate)
+    ):
+        return "候选疑似将日语原文翻译成中文，未采用，需复核"
+    src_len = len(src_stripped.strip())
+    cand_len = len(cand_stripped.strip())
+    if cand_len > max(src_len * 2.2 + 8, 24):
+        return "候选长度异常膨胀，未采用，需复核"
+    if not removed_noise and cand_len < max(1, src_len * 0.35 - 4):
+        return "候选大幅截断原文，未采用，需复核"
+    return None
 
 
 def _layout_matches_with_noise_cleanup(source: str, candidate: str) -> bool:

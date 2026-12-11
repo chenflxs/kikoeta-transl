@@ -109,8 +109,9 @@ class AsrSettings:
     gpu_backend: str = "auto"
     flash_attn: bool = True
     enable_vad: bool = True
-    vad_max_speech_duration_s: float = 6.0
+    vad_max_speech_duration_s: float = 12.0
     vad_min_silence_duration_ms: int = 300
+    vad_speech_pad_ms: int = 200
     max_new_tokens: int = 512
     max_new_tokens_default_version: int = 2
     frequency_penalty: float = 0.0
@@ -119,7 +120,7 @@ class AsrSettings:
     temperature: float = 0.0
     split_on_punct: bool = True
     vad_model: str = "firered"
-    vad_threshold: float = 0.5
+    vad_threshold: float = 0.45
     force_aligner: bool = True
 
 
@@ -421,8 +422,9 @@ def _asr_from_dict(asr: dict[str, Any], source_lang: str) -> AsrSettings:
         gpu_backend=str(asr.get("gpu_backend") or "auto"),
         flash_attn=_as_bool(asr.get("flash_attn"), True),
         enable_vad=_as_bool(asr.get("enable_vad"), True),
-        vad_max_speech_duration_s=_as_float(asr.get("vad_max_speech_duration_s"), 6.0),
+        vad_max_speech_duration_s=_as_float(asr.get("vad_max_speech_duration_s"), 12.0),
         vad_min_silence_duration_ms=_as_int(asr.get("vad_min_silence_duration_ms"), 300),
+        vad_speech_pad_ms=_as_int(asr.get("vad_speech_pad_ms"), 200),
         max_new_tokens=max_new_tokens,
         max_new_tokens_default_version=2,
         frequency_penalty=_as_float(asr.get("frequency_penalty"), 0.0),
@@ -431,7 +433,7 @@ def _asr_from_dict(asr: dict[str, Any], source_lang: str) -> AsrSettings:
         temperature=_as_float(asr.get("temperature"), 0.0),
         split_on_punct=_as_bool(asr.get("split_on_punct"), True),
         vad_model=str(asr.get("vad_model") or "firered"),
-        vad_threshold=_as_float(asr.get("vad_threshold"), 0.5),
+        vad_threshold=_as_float(asr.get("vad_threshold"), 0.45),
         force_aligner=_as_bool(asr.get("force_aligner"), True),
     )
 

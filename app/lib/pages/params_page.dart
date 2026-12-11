@@ -80,10 +80,10 @@ class _ParamsPageState extends State<ParamsPage> {
     'sensitivity': _text(asr['sensitivity'], 'balanced'),
     'seed': _text(asr['seed'], '0'),
     'temperature_inc': _text(asr['temperature_inc'], '0.2'),
-    'vad_max_speech': _text(asr['vad_max_speech_duration_s'], '6'),
+    'vad_max_speech': _text(asr['vad_max_speech_duration_s'], '12'),
     'vad_min_silence': _text(asr['vad_min_silence_duration_ms'], '300'),
     'vad_model': _text(asr['vad_model'], 'firered'),
-    'vad_threshold': _text(asr['vad_threshold'], '0.5'),
+    'vad_threshold': _text(asr['vad_threshold'], '0.45'),
     'max_new_tokens': _text(asr['max_new_tokens'], '512'),
     'frequency_penalty': _text(asr['frequency_penalty'], '0.0'),
     'temperature': _text(asr['temperature'], '0.0'),
@@ -403,8 +403,8 @@ class _ParamsPageState extends State<ParamsPage> {
       'temperature_inc':
           _option(tokens, ['--temperature-inc', '-tpi']) ?? '0.2',
       'vad_model': _option(tokens, ['--vad-model']) ?? 'firered',
-      'vad_threshold': _option(tokens, ['--vad-threshold']) ?? '0.5',
-      'vad_max_speech': _option(tokens, ['--vad-max-speech-duration-s']) ?? '6',
+      'vad_threshold': _option(tokens, ['--vad-threshold']) ?? '0.45',
+      'vad_max_speech': _option(tokens, ['--vad-max-speech-duration-s']) ?? '12',
       'vad_min_silence':
           _option(tokens, ['--vad-min-silence-duration-ms']) ?? '300',
       'max_new_tokens': _option(tokens, ['--max-new-tokens', '-n']) ?? '512',
@@ -544,10 +544,10 @@ class _ParamsPageState extends State<ParamsPage> {
 
   Map<String, dynamic> _asrValues() => <String, dynamic>{
     'enable_vad': enableVad,
-    'vad_max_speech_duration_s': _double('vad_max_speech', 6),
+    'vad_max_speech_duration_s': _double('vad_max_speech', 12),
     'vad_min_silence_duration_ms': _int('vad_min_silence', 300),
     'vad_model': field('vad_model').text.trim(),
-    'vad_threshold': _double('vad_threshold', 0.5),
+    'vad_threshold': _double('vad_threshold', 0.45),
     'max_new_tokens': _int('max_new_tokens', 512),
     'frequency_penalty': _double('frequency_penalty', 0),
     'temperature': _double('temperature', 0),

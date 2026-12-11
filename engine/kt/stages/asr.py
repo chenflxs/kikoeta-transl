@@ -26,8 +26,8 @@ DEFAULT_ASR_TEMPLATE = (
     "$crispasr_executable --backend $backend --model $model_file "
     "--aligner-model $aligner_file --force-aligner --language $language "
     "--output-srt --output-file $output_file --file $input_file --vad "
-    "--vad-model firered --vad-threshold 0.5 --vad-max-speech-duration-s 6 "
-    "--vad-min-silence-duration-ms 300 --max-new-tokens 512 "
+    "--vad-model firered --vad-threshold 0.45 --vad-max-speech-duration-s 12 "
+    "--vad-min-silence-duration-ms 300 --vad-speech-pad-ms 200 --max-new-tokens 512 "
     "--frequency-penalty 0.0 "
     "--temperature 0.0 --flush-after 1 --split-on-punct"
 )
@@ -88,6 +88,7 @@ def transcribe_wav(
     emit: EmitFn | None = None,
     file: str | None = None,
     stop_event: Event | None = None,
+    context_hint: str = "",
 ) -> list[Cue]:
     raise_if_cancelled(stop_event)
     info = list_crispasr_models(settings)
@@ -127,6 +128,9 @@ def transcribe_wav(
             settings=settings,
         )
         command = _ensure_progressive_srt(command)
+        supported = _supported_options(executable)
+        command = _ensure_vad_speech_pad(command, settings, supported)
+        command = _ensure_asr_context(command, context_hint, supported)
         _validate_options(executable, command)
         raise_if_cancelled(stop_event)
         _emit_log(emit, file, "CrispASR 已启动，正在加载模型并准备听写")
@@ -418,8 +422,8 @@ def _emit_log(emit: EmitFn | None, file: str | None, message: str) -> None:
     emit("log", **payload)
 
 
-def _validate_options(executable: str, command: list[str]) -> None:
-    """Reject options unsupported by the installed CrispASR binary."""
+def _supported_options(executable: str) -> frozenset[str]:
+    """Return the set of CLI flags supported by the installed CrispASR binary."""
     supported = _SUPPORTED_OPTIONS.get(executable)
     if supported is None:
         result = subprocess.run(
@@ -431,9 +435,15 @@ def _validate_options(executable: str, command: list[str]) -> None:
             **popen_kwargs(),
         )
         supported = frozenset(
-            re.findall(r"--[a-z0-9][a-z0-9-]*", f"{result.stdout}\n{result.stderr}")
+            re.findall(r"(?<!\S)(--[a-z0-9][a-z0-9-]*|-[a-z0-9]+)", f"{result.stdout}\n{result.stderr}")
         )
         _SUPPORTED_OPTIONS[executable] = supported
+    return supported
+
+
+def _validate_options(executable: str, command: list[str]) -> None:
+    """Reject options unsupported by the installed CrispASR binary."""
+    supported = _supported_options(executable)
     unknown = sorted(
         {token for token in command if token.startswith("--") and token not in supported}
     )
@@ -521,6 +531,8 @@ def _command_from_settings(
                 "--vad-min-silence-duration-ms", str(int(asr.vad_min_silence_duration_ms)),
             ]
         )
+    if asr.enable_vad and int(asr.vad_speech_pad_ms) > 0:
+        command.extend(["--vad-speech-pad-ms", str(int(asr.vad_speech_pad_ms))])
     if asr.prompt.strip():
         command.extend(["--prompt", asr.prompt.strip()])
     command.extend(
@@ -567,6 +579,58 @@ def _ensure_progressive_srt(command: list[str]) -> list[str]:
             return progressive
     progressive.extend(["--flush-after", "1"])
     return progressive
+
+
+def _has_option(command: list[str], *names: str) -> bool:
+    for token in command:
+        if token in names:
+            return True
+        if any(token.startswith(f"{name}=") for name in names):
+            return True
+    return False
+
+
+def _option_value(command: list[str], *names: str) -> str:
+    for index, token in enumerate(command):
+        if token in names and index + 1 < len(command):
+            return command[index + 1]
+        for name in names:
+            if token.startswith(f"{name}="):
+                return token.partition("=")[2]
+    return ""
+
+
+def _ensure_vad_speech_pad(
+    command: list[str],
+    settings: AppSettings,
+    supported: frozenset[str],
+) -> list[str]:
+    """Ensure VAD segments include speech padding so sentence onsets are not clipped."""
+    pad_ms = int(settings.asr.vad_speech_pad_ms)
+    if pad_ms <= 0 or "--vad" not in command:
+        return command
+    if "--vad-speech-pad-ms" not in supported:
+        return command
+    if _has_option(command, "--vad-speech-pad-ms", "-vp"):
+        return command
+    return [*command, "--vad-speech-pad-ms", str(pad_ms)]
+
+
+def _ensure_asr_context(
+    command: list[str],
+    context_hint: str,
+    supported: frozenset[str],
+) -> list[str]:
+    """Pass concise hotword/title context to Qwen3/VibeVoice when supported."""
+    hint = " ".join(context_hint.split()).strip()
+    if not hint or "--context" not in supported:
+        return command
+    if _has_option(command, "--context"):
+        return command
+    backend = _option_value(command, "--backend").lower()
+    if backend not in {"qwen3", "qwen3-1.7b", "vibevoice-asr"}:
+        return command
+    return [*command, "--context", hint]
 
 
 def _resolve_under(folder: Path, name: str) -> Path:

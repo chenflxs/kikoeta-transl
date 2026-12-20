@@ -379,5 +379,22 @@
   "crispCudaMissing": "NVIDIA GPU を検出しましたが、利用可能な CUDA は検出できませんでした。ドライバーを確認し、対応する CUDA をダウンロードしてください。",
   "crispDownloadCuda": "CUDA をダウンロード",
   "crispChooseCuda": "CUDA の選び方",
-  "crispChooseCudaHelp": "GPU の型番と OS のバージョンを AI に伝え、適切な CUDA バージョンを推薦してもらってください。完全版 CUDA パッケージにはランタイムが含まれるため、通常ツールキットの別途導入は不要です。"
+  "crispChooseCudaHelp": "GPU の型番と OS のバージョンを AI に伝え、適切な CUDA バージョンを推薦してもらってください。完全版 CUDA パッケージにはランタイムが含まれるため、通常ツールキットの別途導入は不要です。",
+  "outputFormats": "出力形式（複数選択可）",
+  "outputFormatsHint": "複数の形式を同時に選択して一括書き出しできます。少なくとも1つの形式を選択してください。",
+  "outputContentMode": "内容モード",
+  "contentModeTarget": "訳文のみ",
+  "contentModeTargetDescription": "単一言語出力",
+  "contentModeBilingual": "バイリンガル（訳文優先）",
+  "contentModeSourceTarget": "バイリンガル（原文優先）",
+  "lrcTimestampPrecision": "LRC タイムスタンプ精度",
+  "lrcPrecisionMs": "3桁ミリ秒 [mm:ss.xxx]",
+  "lrcPrecisionMsDescription": "標準の高精度",
+  "lrcPrecisionCs": "2桁センチ秒 [mm:ss.xx]",
+  "lrcPrecisionCsDescription": "古いプレーヤーや車載機向け",
+  "lrcBilingualStyle": "LRC バイリンガル配置",
+  "lrcBilingualSameLine": "1行（スペース区切り）",
+  "lrcBilingualSameLineDescription": "[00:12.340] 訳文 原文",
+  "lrcBilingualDualLine": "2行（同一タイムスタンプ）",
+  "lrcBilingualDualLineDescription": "音楽プレーヤー標準のバイリンガル歌詞"
 }

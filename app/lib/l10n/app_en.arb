@@ -379,5 +379,22 @@
   "crispCudaMissing": "NVIDIA GPU detected, but usable CUDA was not detected. Check the driver and download a compatible CUDA version.",
   "crispDownloadCuda": "Download CUDA",
   "crispChooseCuda": "How to choose CUDA",
-  "crispChooseCudaHelp": "Send your GPU model and operating system version to an AI and ask it to recommend a compatible CUDA version. Complete CUDA packages include the runtime, so a separate toolkit is usually unnecessary."
+  "crispChooseCudaHelp": "Send your GPU model and operating system version to an AI and ask it to recommend a compatible CUDA version. Complete CUDA packages include the runtime, so a separate toolkit is usually unnecessary.",
+  "outputFormats": "Output formats (multi-select)",
+  "outputFormatsHint": "Select multiple formats to export together when a task finishes; at least one format must remain selected.",
+  "outputContentMode": "Content mode",
+  "contentModeTarget": "Translation only",
+  "contentModeTargetDescription": "Single-language output",
+  "contentModeBilingual": "Bilingual (translation first)",
+  "contentModeSourceTarget": "Bilingual (source first)",
+  "lrcTimestampPrecision": "LRC timestamp precision",
+  "lrcPrecisionMs": "3-digit ms [mm:ss.xxx]",
+  "lrcPrecisionMsDescription": "Default high precision",
+  "lrcPrecisionCs": "2-digit cs [mm:ss.xx]",
+  "lrcPrecisionCsDescription": "Better compatibility with legacy players",
+  "lrcBilingualStyle": "LRC bilingual layout",
+  "lrcBilingualSameLine": "Single line (space-separated)",
+  "lrcBilingualSameLineDescription": "[00:12.340] Translation Source",
+  "lrcBilingualDualLine": "Dual lines (shared timestamp)",
+  "lrcBilingualDualLineDescription": "Standard bilingual format for music players"
 }

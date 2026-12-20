@@ -497,7 +497,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get llsUrl => 'Kikoeta-LLS URL (HTTP/HTTPS)';
 
   @override
-  String get llsUrlHint => 'Leave empty for local http://127.0.0.1:2378';
+  String get llsUrlHint => 'Leave empty for local http://127.0.0.1:2377';
 
   @override
   String get uploadAuthentication => 'Upload authentication';
@@ -1297,4 +1297,59 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get crispChooseCudaHelp =>
       'Send your GPU model and operating system version to an AI and ask it to recommend a compatible CUDA version. Complete CUDA packages include the runtime, so a separate toolkit is usually unnecessary.';
+
+  @override
+  String get outputFormats => 'Output formats (multi-select)';
+
+  @override
+  String get outputFormatsHint =>
+      'Select multiple formats to export together when a task finishes; at least one format must remain selected.';
+
+  @override
+  String get outputContentMode => 'Content mode';
+
+  @override
+  String get contentModeTarget => 'Translation only';
+
+  @override
+  String get contentModeTargetDescription => 'Single-language output';
+
+  @override
+  String get contentModeBilingual => 'Bilingual (translation first)';
+
+  @override
+  String get contentModeSourceTarget => 'Bilingual (source first)';
+
+  @override
+  String get lrcTimestampPrecision => 'LRC timestamp precision';
+
+  @override
+  String get lrcPrecisionMs => '3-digit ms [mm:ss.xxx]';
+
+  @override
+  String get lrcPrecisionMsDescription => 'Default high precision';
+
+  @override
+  String get lrcPrecisionCs => '2-digit cs [mm:ss.xx]';
+
+  @override
+  String get lrcPrecisionCsDescription =>
+      'Better compatibility with legacy players';
+
+  @override
+  String get lrcBilingualStyle => 'LRC bilingual layout';
+
+  @override
+  String get lrcBilingualSameLine => 'Single line (space-separated)';
+
+  @override
+  String get lrcBilingualSameLineDescription =>
+      '[00:12.340] Translation Source';
+
+  @override
+  String get lrcBilingualDualLine => 'Dual lines (shared timestamp)';
+
+  @override
+  String get lrcBilingualDualLineDescription =>
+      'Standard bilingual format for music players';
 }

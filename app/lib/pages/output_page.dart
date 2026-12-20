@@ -8,14 +8,10 @@ import '../app_state.dart';
 import '../settings_draft.dart';
 import '../widgets.dart';
 
-const _presets = [
-  'target_lrc',
-  'target_srt',
-  'bilingual_lrc',
-  'bilingual_srt',
-  'source_target_lrc',
-  'source_target_srt',
-];
+const _outputFormats = ['lrc', 'srt', 'vtt', 'ass'];
+const _contentModes = ['target', 'bilingual', 'source_target'];
+const _lrcBilingualStyles = ['same_line', 'dual_line'];
+const _lrcPrecisions = [3, 2];
 
 class OutputPage extends StatefulWidget {
   final AppState app;
@@ -31,7 +27,10 @@ class _OutputPageState extends State<OutputPage> {
   late final TextEditingController llsUsername;
   late final TextEditingController llsPassword;
   late final TextEditingController llsKey;
-  late String preset;
+  late Set<String> formats;
+  late String contentMode;
+  late String lrcBilingualStyle;
+  late int lrcTimestampPrecision;
   late bool llsSync;
   late String llsAuthMode;
   late String _savedDraft;
@@ -47,7 +46,10 @@ class _OutputPageState extends State<OutputPage> {
     super.initState();
     final output = (widget.app.settings['output'] as Map?) ?? {};
     directory = TextEditingController(text: '${output['directory'] ?? ''}');
-    preset = _presetOf(output);
+    formats = _formatsOf(output);
+    contentMode = _contentModeOf(output);
+    lrcBilingualStyle = _lrcBilingualStyleOf(output);
+    lrcTimestampPrecision = _lrcPrecisionOf(output);
     llsSync = output['lls_sync'] == true;
     llsAuthMode = output['lls_auth_mode'] == 'basic' ? 'basic' : 'key';
     llsUrl = TextEditingController(text: '${output['lls_url'] ?? ''}');
@@ -67,9 +69,17 @@ class _OutputPageState extends State<OutputPage> {
     widget.app.addListener(_syncSettings);
   }
 
+  List<String> _orderedFormats(Iterable<String> selected) => [
+    for (final fmt in _outputFormats)
+      if (selected.contains(fmt)) fmt,
+  ];
+
   Map<String, dynamic> _draftValues() => {
     'directory': directory.text,
-    'preset': preset,
+    'formats': _orderedFormats(formats).join(','),
+    'content_mode': contentMode,
+    'lrc_bilingual_style': lrcBilingualStyle,
+    'lrc_timestamp_precision': lrcTimestampPrecision,
     'lls_sync': llsSync,
     'lls_auth_mode': llsAuthMode,
     'lls_url': llsUrl.text,
@@ -86,7 +96,10 @@ class _OutputPageState extends State<OutputPage> {
     final output = (widget.app.settings['output'] as Map?) ?? {};
     final merged = mergeLoadedSettingsDraft(_savedDraft, _draftValues(), {
       'directory': '${output['directory'] ?? ''}',
-      'preset': _presetOf(output),
+      'formats': _orderedFormats(_formatsOf(output)).join(','),
+      'content_mode': _contentModeOf(output),
+      'lrc_bilingual_style': _lrcBilingualStyleOf(output),
+      'lrc_timestamp_precision': _lrcPrecisionOf(output),
       'lls_sync': output['lls_sync'] == true,
       'lls_auth_mode': output['lls_auth_mode'] == 'basic' ? 'basic' : 'key',
       'lls_url': '${output['lls_url'] ?? ''}',
@@ -99,8 +112,16 @@ class _OutputPageState extends State<OutputPage> {
     llsUsername.text = merged.values['lls_username'] as String;
     llsPassword.text = merged.values['lls_password'] as String;
     llsKey.text = merged.values['lls_key'] as String;
+    final rawFormats = (merged.values['formats'] as String).split(',');
+    final nextFormats = {
+      for (final item in rawFormats)
+        if (_outputFormats.contains(item)) item,
+    };
     setState(() {
-      preset = merged.values['preset'] as String;
+      formats = nextFormats.isEmpty ? {'lrc'} : nextFormats;
+      contentMode = merged.values['content_mode'] as String;
+      lrcBilingualStyle = merged.values['lrc_bilingual_style'] as String;
+      lrcTimestampPrecision = merged.values['lrc_timestamp_precision'] as int;
       llsSync = merged.values['lls_sync'] as bool;
       llsAuthMode = merged.values['lls_auth_mode'] as String;
     });
@@ -119,50 +140,119 @@ class _OutputPageState extends State<OutputPage> {
     super.dispose();
   }
 
-  String _presetOf(Map output) {
-    final raw = '${output['preset'] ?? ''}'.trim();
-    if (_presets.contains(raw)) return raw;
-    final formats = {
-      for (final item in (output['formats'] as List? ?? const ['lrc']))
-        item.toString(),
-    };
-    final fmt = formats.contains('srt') && !formats.contains('lrc')
-        ? 'srt'
-        : 'lrc';
-    final bilingual = output['bilingual'] == true;
-    final prefix = bilingual ? 'bilingual' : 'target';
-    return '${prefix}_$fmt';
+  Set<String> _formatsOf(Map output) {
+    final parsed = <String>{};
+    final rawFormats = output['formats'];
+    if (rawFormats is List) {
+      for (final item in rawFormats) {
+        final fmt = item.toString().trim().toLowerCase().replaceFirst(
+          RegExp(r'^\.+'),
+          '',
+        );
+        if (_outputFormats.contains(fmt)) parsed.add(fmt);
+      }
+    }
+    if (parsed.isNotEmpty) return parsed;
+    final rawPreset = '${output['preset'] ?? ''}'.trim().toLowerCase();
+    for (final fmt in _outputFormats) {
+      if (rawPreset == fmt || rawPreset.endsWith('_$fmt')) {
+        return {fmt};
+      }
+    }
+    return {'lrc'};
   }
 
-  String _labelOf(String id) {
+  String _contentModeOf(Map output) {
+    final rawMode = '${output['content_mode'] ?? ''}'
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_');
+    if (_contentModes.contains(rawMode)) return rawMode;
+    final rawPreset = '${output['preset'] ?? ''}'
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_');
+    if (rawPreset.startsWith('source_target_') ||
+        rawPreset.startsWith('sourcetarget')) {
+      return 'source_target';
+    }
+    if (rawPreset.startsWith('bilingual_') ||
+        rawPreset.startsWith('bilingual')) {
+      return 'bilingual';
+    }
+    if (rawPreset.startsWith('target_') || rawPreset.startsWith('target')) {
+      return 'target';
+    }
+    return output['bilingual'] == true ? 'bilingual' : 'target';
+  }
+
+  String _lrcBilingualStyleOf(Map output) {
+    final raw = '${output['lrc_bilingual_style'] ?? ''}'
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_');
+    return raw == 'dual_line' ? 'dual_line' : 'same_line';
+  }
+
+  int _lrcPrecisionOf(Map output) {
+    final raw = output['lrc_timestamp_precision'];
+    if (raw == 2 || raw == '2') return 2;
+    return 3;
+  }
+
+  String _contentModeLabel(String mode) {
     final l10n = context.l10n;
-    final (label, description) = switch (id) {
-      'target_lrc' => (l10n.targetLrc, l10n.targetLrcDescription),
-      'target_srt' => (l10n.targetSrt, l10n.targetSrtDescription),
-      'bilingual_lrc' => (l10n.bilingualLrc, l10n.translationFirstDescription),
-      'bilingual_srt' => (l10n.bilingualSrt, l10n.translationFirstDescription),
-      'source_target_lrc' => (
-        l10n.sourceTargetLrc,
+    final (label, description) = switch (mode) {
+      'target' => (l10n.contentModeTarget, l10n.contentModeTargetDescription),
+      'bilingual' => (
+        l10n.contentModeBilingual,
+        l10n.translationFirstDescription,
+      ),
+      'source_target' => (
+        l10n.contentModeSourceTarget,
         l10n.sourceFirstDescription,
       ),
-      'source_target_srt' => (
-        l10n.sourceTargetSrt,
-        l10n.sourceFirstDescription,
-      ),
-      _ => (id, ''),
+      _ => (mode, ''),
     };
     return description.isEmpty ? label : '$label  ·  $description';
+  }
+
+  String _lrcPrecisionLabel(int precision) {
+    final l10n = context.l10n;
+    final (label, description) = precision == 2
+        ? (l10n.lrcPrecisionCs, l10n.lrcPrecisionCsDescription)
+        : (l10n.lrcPrecisionMs, l10n.lrcPrecisionMsDescription);
+    return '$label  ·  $description';
+  }
+
+  String _lrcBilingualStyleLabel(String style) {
+    final l10n = context.l10n;
+    final (label, description) = style == 'dual_line'
+        ? (l10n.lrcBilingualDualLine, l10n.lrcBilingualDualLineDescription)
+        : (l10n.lrcBilingualSameLine, l10n.lrcBilingualSameLineDescription);
+    return '$label  ·  $description';
+  }
+
+  void _toggleFormat(String fmt) {
+    if (formats.contains(fmt)) {
+      if (formats.length <= 1) return;
+      setState(() => formats = {...formats}..remove(fmt));
+    } else {
+      setState(() => formats = {...formats, fmt});
+    }
   }
 
   Future<void> _save({bool auto = false}) async {
     final draft = _draft();
     if (auto && draft == _savedDraft) return;
     final outputDirectory = directory.text.trim();
-    final outputPreset = preset;
-    final bilingual =
-        outputPreset.startsWith('bilingual_') ||
-        outputPreset.startsWith('source_target_');
-    final fmt = outputPreset.endsWith('srt') ? 'srt' : 'lrc';
+    final orderedFormats = _orderedFormats(formats);
+    final selectedFormats = orderedFormats.isEmpty ? ['lrc'] : orderedFormats;
+    final mode = _contentModes.contains(contentMode) ? contentMode : 'target';
+    final bilingual = mode != 'target';
+    final outputPreset = '${mode}_${selectedFormats.first}';
+    final lrcStyle = lrcBilingualStyle;
+    final lrcPrecision = lrcTimestampPrecision;
     final sync = llsSync;
     final authMode = llsAuthMode;
     final url = llsUrl.text.trim();
@@ -174,8 +264,11 @@ class _OutputPageState extends State<OutputPage> {
         ...(next['output'] as Map? ?? {}),
         'directory': outputDirectory,
         'preset': outputPreset,
-        'formats': [fmt],
+        'formats': selectedFormats,
+        'content_mode': mode,
         'bilingual': bilingual,
+        'lrc_bilingual_style': lrcStyle,
+        'lrc_timestamp_precision': lrcPrecision,
         'lls_sync': sync,
         'lls_url': url,
         'lls_auth_mode': authMode,
@@ -252,8 +345,17 @@ class _OutputPageState extends State<OutputPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_presets.contains(preset)) {
-      preset = 'target_lrc';
+    if (formats.isEmpty) {
+      formats = {'lrc'};
+    }
+    if (!_contentModes.contains(contentMode)) {
+      contentMode = 'target';
+    }
+    if (!_lrcBilingualStyles.contains(lrcBilingualStyle)) {
+      lrcBilingualStyle = 'same_line';
+    }
+    if (!_lrcPrecisions.contains(lrcTimestampPrecision)) {
+      lrcTimestampPrecision = 3;
     }
     final p = paletteOf(context);
     return KtPage(
@@ -300,13 +402,78 @@ class _OutputPageState extends State<OutputPage> {
           title: context.l10n.format,
           icon: Icons.subtitles_outlined,
           children: [
-            KtSelectField<String>(
-              label: context.l10n.outputFormat,
-              value: preset,
-              values: _presets,
-              labelOf: _labelOf,
-              onChanged: (value) => setState(() => preset = value),
+            Text(
+              context.l10n.outputFormats,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: p.text,
+              ),
             ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final fmt in _outputFormats)
+                  FilterChip(
+                    label: Text(fmt.toUpperCase()),
+                    selected: formats.contains(fmt),
+                    onSelected: (_) => _toggleFormat(fmt),
+                    showCheckmark: true,
+                    checkmarkColor: p.accent,
+                    selectedColor: p.accent.withValues(alpha: 0.14),
+                    backgroundColor: p.surface2,
+                    side: BorderSide(
+                      color: formats.contains(fmt) ? p.accent : p.line,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    labelStyle: TextStyle(
+                      fontFamily: 'SarasaUI',
+                      fontSize: 12.5,
+                      fontWeight: formats.contains(fmt)
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: formats.contains(fmt) ? p.accent : p.text,
+                    ),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              context.l10n.outputFormatsHint,
+              style: TextStyle(fontSize: 12, color: p.muted, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            KtSelectField<String>(
+              label: context.l10n.outputContentMode,
+              value: contentMode,
+              values: _contentModes,
+              labelOf: _contentModeLabel,
+              onChanged: (value) => setState(() => contentMode = value),
+            ),
+            if (formats.contains('lrc')) ...[
+              KtSelectField<int>(
+                label: context.l10n.lrcTimestampPrecision,
+                value: lrcTimestampPrecision,
+                values: _lrcPrecisions,
+                labelOf: _lrcPrecisionLabel,
+                onChanged: (value) =>
+                    setState(() => lrcTimestampPrecision = value),
+              ),
+              if (contentMode != 'target')
+                KtSelectField<String>(
+                  label: context.l10n.lrcBilingualStyle,
+                  value: lrcBilingualStyle,
+                  values: _lrcBilingualStyles,
+                  labelOf: _lrcBilingualStyleLabel,
+                  onChanged: (value) =>
+                      setState(() => lrcBilingualStyle = value),
+                ),
+            ],
           ],
         ),
         KtSection(

@@ -486,7 +486,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get llsUrl => 'Kikoeta-LLS 地址（HTTP/HTTPS）';
 
   @override
-  String get llsUrlHint => '留空使用本机 http://127.0.0.1:2378';
+  String get llsUrlHint => '留空使用本机 http://127.0.0.1:2377';
 
   @override
   String get uploadAuthentication => '上传验证方式';
@@ -1261,6 +1261,57 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get crispChooseCudaHelp =>
       '将显卡型号和系统版本发送给 AI，让 AI 帮你推荐合适的 CUDA 版本。完整 CUDA 发行包已包含运行库，通常无需另装工具包。';
+
+  @override
+  String get outputFormats => '输出格式（可多选）';
+
+  @override
+  String get outputFormatsHint => '可同时勾选多个格式，任务完成时一并导出；至少保留一个格式。';
+
+  @override
+  String get outputContentMode => '内容模式';
+
+  @override
+  String get contentModeTarget => '仅译文';
+
+  @override
+  String get contentModeTargetDescription => '单语输出';
+
+  @override
+  String get contentModeBilingual => '双语（译文在前）';
+
+  @override
+  String get contentModeSourceTarget => '双语（原文在前）';
+
+  @override
+  String get lrcTimestampPrecision => 'LRC 时间戳精度';
+
+  @override
+  String get lrcPrecisionMs => '3 位毫秒 [mm:ss.xxx]';
+
+  @override
+  String get lrcPrecisionMsDescription => '默认高精度';
+
+  @override
+  String get lrcPrecisionCs => '2 位百分秒 [mm:ss.xx]';
+
+  @override
+  String get lrcPrecisionCsDescription => '兼容旧播放器与车机';
+
+  @override
+  String get lrcBilingualStyle => 'LRC 双语排版';
+
+  @override
+  String get lrcBilingualSameLine => '单行空格拼接';
+
+  @override
+  String get lrcBilingualSameLineDescription => '[00:12.340] 译文 原文';
+
+  @override
+  String get lrcBilingualDualLine => '双行同时间戳';
+
+  @override
+  String get lrcBilingualDualLineDescription => '主流音乐播放器标准双语歌词';
 }
 
 /// The translations for Chinese, as used in China (`zh_CN`).
@@ -1841,7 +1892,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get llsUrl => 'Kikoeta-LLS 地址（HTTP/HTTPS）';
 
   @override
-  String get llsUrlHint => '留空使用本機 http://127.0.0.1:2378';
+  String get llsUrlHint => '留空使用本機 http://127.0.0.1:2377';
 
   @override
   String get uploadAuthentication => '上傳驗證方式';
@@ -2616,4 +2667,55 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String get crispChooseCudaHelp =>
       '將顯示卡型號和系統版本傳送給 AI，讓 AI 幫你推薦適合的 CUDA 版本。完整 CUDA 發行套件已包含執行階段，通常不需要另裝工具包。';
+
+  @override
+  String get outputFormats => '輸出格式（可多選）';
+
+  @override
+  String get outputFormatsHint => '可同時勾選多個格式，任務完成時一併匯出；至少保留一個格式。';
+
+  @override
+  String get outputContentMode => '內容模式';
+
+  @override
+  String get contentModeTarget => '僅譯文';
+
+  @override
+  String get contentModeTargetDescription => '單語輸出';
+
+  @override
+  String get contentModeBilingual => '雙語（譯文在前）';
+
+  @override
+  String get contentModeSourceTarget => '雙語（原文在前）';
+
+  @override
+  String get lrcTimestampPrecision => 'LRC 時間戳精度';
+
+  @override
+  String get lrcPrecisionMs => '3 位毫秒 [mm:ss.xxx]';
+
+  @override
+  String get lrcPrecisionMsDescription => '預設高精度';
+
+  @override
+  String get lrcPrecisionCs => '2 位百分秒 [mm:ss.xx]';
+
+  @override
+  String get lrcPrecisionCsDescription => '相容舊播放器與車機';
+
+  @override
+  String get lrcBilingualStyle => 'LRC 雙語排版';
+
+  @override
+  String get lrcBilingualSameLine => '單行空格拼接';
+
+  @override
+  String get lrcBilingualSameLineDescription => '[00:12.340] 譯文 原文';
+
+  @override
+  String get lrcBilingualDualLine => '雙行同時間戳';
+
+  @override
+  String get lrcBilingualDualLineDescription => '主流音樂播放器標準雙語歌詞';
 }

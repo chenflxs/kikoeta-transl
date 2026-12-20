@@ -379,5 +379,22 @@
   "crispCudaMissing": "偵測到 NVIDIA 顯示卡，但未偵測到可用 CUDA。建議檢查驅動程式，並下載適合的 CUDA 版本。",
   "crispDownloadCuda": "下載 CUDA",
   "crispChooseCuda": "如何選擇 CUDA",
-  "crispChooseCudaHelp": "將顯示卡型號和系統版本傳送給 AI，讓 AI 幫你推薦適合的 CUDA 版本。完整 CUDA 發行套件已包含執行階段，通常不需要另裝工具包。"
+  "crispChooseCudaHelp": "將顯示卡型號和系統版本傳送給 AI，讓 AI 幫你推薦適合的 CUDA 版本。完整 CUDA 發行套件已包含執行階段，通常不需要另裝工具包。",
+  "outputFormats": "輸出格式（可多選）",
+  "outputFormatsHint": "可同時勾選多個格式，任務完成時一併匯出；至少保留一個格式。",
+  "outputContentMode": "內容模式",
+  "contentModeTarget": "僅譯文",
+  "contentModeTargetDescription": "單語輸出",
+  "contentModeBilingual": "雙語（譯文在前）",
+  "contentModeSourceTarget": "雙語（原文在前）",
+  "lrcTimestampPrecision": "LRC 時間戳精度",
+  "lrcPrecisionMs": "3 位毫秒 [mm:ss.xxx]",
+  "lrcPrecisionMsDescription": "預設高精度",
+  "lrcPrecisionCs": "2 位百分秒 [mm:ss.xx]",
+  "lrcPrecisionCsDescription": "相容舊播放器與車機",
+  "lrcBilingualStyle": "LRC 雙語排版",
+  "lrcBilingualSameLine": "單行空格拼接",
+  "lrcBilingualSameLineDescription": "[00:12.340] 譯文 原文",
+  "lrcBilingualDualLine": "雙行同時間戳",
+  "lrcBilingualDualLineDescription": "主流音樂播放器標準雙語歌詞"
 }

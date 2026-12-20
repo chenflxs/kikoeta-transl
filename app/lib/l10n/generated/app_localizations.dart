@@ -941,7 +941,7 @@ abstract class AppLocalizations {
   /// No description provided for @llsUrlHint.
   ///
   /// In zh, this message translates to:
-  /// **'留空使用本机 http://127.0.0.1:2378'**
+  /// **'留空使用本机 http://127.0.0.1:2377'**
   String get llsUrlHint;
 
   /// No description provided for @uploadAuthentication.
@@ -2383,6 +2383,108 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'将显卡型号和系统版本发送给 AI，让 AI 帮你推荐合适的 CUDA 版本。完整 CUDA 发行包已包含运行库，通常无需另装工具包。'**
   String get crispChooseCudaHelp;
+
+  /// No description provided for @outputFormats.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出格式（可多选）'**
+  String get outputFormats;
+
+  /// No description provided for @outputFormatsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'可同时勾选多个格式，任务完成时一并导出；至少保留一个格式。'**
+  String get outputFormatsHint;
+
+  /// No description provided for @outputContentMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'内容模式'**
+  String get outputContentMode;
+
+  /// No description provided for @contentModeTarget.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅译文'**
+  String get contentModeTarget;
+
+  /// No description provided for @contentModeTargetDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'单语输出'**
+  String get contentModeTargetDescription;
+
+  /// No description provided for @contentModeBilingual.
+  ///
+  /// In zh, this message translates to:
+  /// **'双语（译文在前）'**
+  String get contentModeBilingual;
+
+  /// No description provided for @contentModeSourceTarget.
+  ///
+  /// In zh, this message translates to:
+  /// **'双语（原文在前）'**
+  String get contentModeSourceTarget;
+
+  /// No description provided for @lrcTimestampPrecision.
+  ///
+  /// In zh, this message translates to:
+  /// **'LRC 时间戳精度'**
+  String get lrcTimestampPrecision;
+
+  /// No description provided for @lrcPrecisionMs.
+  ///
+  /// In zh, this message translates to:
+  /// **'3 位毫秒 [mm:ss.xxx]'**
+  String get lrcPrecisionMs;
+
+  /// No description provided for @lrcPrecisionMsDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认高精度'**
+  String get lrcPrecisionMsDescription;
+
+  /// No description provided for @lrcPrecisionCs.
+  ///
+  /// In zh, this message translates to:
+  /// **'2 位百分秒 [mm:ss.xx]'**
+  String get lrcPrecisionCs;
+
+  /// No description provided for @lrcPrecisionCsDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'兼容旧播放器与车机'**
+  String get lrcPrecisionCsDescription;
+
+  /// No description provided for @lrcBilingualStyle.
+  ///
+  /// In zh, this message translates to:
+  /// **'LRC 双语排版'**
+  String get lrcBilingualStyle;
+
+  /// No description provided for @lrcBilingualSameLine.
+  ///
+  /// In zh, this message translates to:
+  /// **'单行空格拼接'**
+  String get lrcBilingualSameLine;
+
+  /// No description provided for @lrcBilingualSameLineDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'[00:12.340] 译文 原文'**
+  String get lrcBilingualSameLineDescription;
+
+  /// No description provided for @lrcBilingualDualLine.
+  ///
+  /// In zh, this message translates to:
+  /// **'双行同时间戳'**
+  String get lrcBilingualDualLine;
+
+  /// No description provided for @lrcBilingualDualLineDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'主流音乐播放器标准双语歌词'**
+  String get lrcBilingualDualLineDescription;
 }
 
 class _AppLocalizationsDelegate

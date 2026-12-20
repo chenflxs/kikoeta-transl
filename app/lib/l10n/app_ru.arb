@@ -379,5 +379,22 @@
   "crispCudaMissing": "Обнаружен GPU NVIDIA, но доступная CUDA не найдена. Проверьте драйвер и загрузите совместимую версию CUDA.",
   "crispDownloadCuda": "Скачать CUDA",
   "crispChooseCuda": "Как выбрать CUDA",
-  "crispChooseCudaHelp": "Отправьте ИИ модель видеокарты и версию операционной системы и попросите подобрать совместимую CUDA. Полные пакеты CUDA содержат библиотеки среды выполнения, поэтому отдельный инструментарий обычно не нужен."
+  "crispChooseCudaHelp": "Отправьте ИИ модель видеокарты и версию операционной системы и попросите подобрать совместимую CUDA. Полные пакеты CUDA содержат библиотеки среды выполнения, поэтому отдельный инструментарий обычно не нужен.",
+  "outputFormats": "Форматы вывода (множественный выбор)",
+  "outputFormatsHint": "Можно выбрать сразу несколько форматов для одновременного экспорта; должен оставаться выбран хотя бы один формат.",
+  "outputContentMode": "Режим содержимого",
+  "contentModeTarget": "Только перевод",
+  "contentModeTargetDescription": "Одноязычный вывод",
+  "contentModeBilingual": "Двуязычный (сначала перевод)",
+  "contentModeSourceTarget": "Двуязычный (сначала оригинал)",
+  "lrcTimestampPrecision": "Точность меток времени LRC",
+  "lrcPrecisionMs": "3 знака мс [mm:ss.xxx]",
+  "lrcPrecisionMsDescription": "Высокая точность по умолчанию",
+  "lrcPrecisionCs": "2 знака сс [mm:ss.xx]",
+  "lrcPrecisionCsDescription": "Совместимость со старыми плеерами",
+  "lrcBilingualStyle": "Макет двуязычного LRC",
+  "lrcBilingualSameLine": "В одну строку (через пробел)",
+  "lrcBilingualSameLineDescription": "[00:12.340] Перевод Оригинал",
+  "lrcBilingualDualLine": "Две строки (общая метка)",
+  "lrcBilingualDualLineDescription": "Стандартный двуязычный формат для плееров"
 }

@@ -501,7 +501,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get llsUrlHint =>
-      'Оставьте пустым для локального http://127.0.0.1:2378';
+      'Оставьте пустым для локального http://127.0.0.1:2377';
 
   @override
   String get uploadAuthentication => 'Авторизация отправки';
@@ -1305,4 +1305,57 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get crispChooseCudaHelp =>
       'Отправьте ИИ модель видеокарты и версию операционной системы и попросите подобрать совместимую CUDA. Полные пакеты CUDA содержат библиотеки среды выполнения, поэтому отдельный инструментарий обычно не нужен.';
+
+  @override
+  String get outputFormats => 'Форматы вывода (множественный выбор)';
+
+  @override
+  String get outputFormatsHint =>
+      'Можно выбрать сразу несколько форматов для одновременного экспорта; должен оставаться выбран хотя бы один формат.';
+
+  @override
+  String get outputContentMode => 'Режим содержимого';
+
+  @override
+  String get contentModeTarget => 'Только перевод';
+
+  @override
+  String get contentModeTargetDescription => 'Одноязычный вывод';
+
+  @override
+  String get contentModeBilingual => 'Двуязычный (сначала перевод)';
+
+  @override
+  String get contentModeSourceTarget => 'Двуязычный (сначала оригинал)';
+
+  @override
+  String get lrcTimestampPrecision => 'Точность меток времени LRC';
+
+  @override
+  String get lrcPrecisionMs => '3 знака мс [mm:ss.xxx]';
+
+  @override
+  String get lrcPrecisionMsDescription => 'Высокая точность по умолчанию';
+
+  @override
+  String get lrcPrecisionCs => '2 знака сс [mm:ss.xx]';
+
+  @override
+  String get lrcPrecisionCsDescription => 'Совместимость со старыми плеерами';
+
+  @override
+  String get lrcBilingualStyle => 'Макет двуязычного LRC';
+
+  @override
+  String get lrcBilingualSameLine => 'В одну строку (через пробел)';
+
+  @override
+  String get lrcBilingualSameLineDescription => '[00:12.340] Перевод Оригинал';
+
+  @override
+  String get lrcBilingualDualLine => 'Две строки (общая метка)';
+
+  @override
+  String get lrcBilingualDualLineDescription =>
+      'Стандартный двуязычный формат для плееров';
 }

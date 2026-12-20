@@ -489,7 +489,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get llsUrl => 'Kikoeta-LLS URL（HTTP/HTTPS）';
 
   @override
-  String get llsUrlHint => '空欄ならローカルの http://127.0.0.1:2378 を使用';
+  String get llsUrlHint => '空欄ならローカルの http://127.0.0.1:2377 を使用';
 
   @override
   String get uploadAuthentication => 'アップロード認証';
@@ -1272,4 +1272,56 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get crispChooseCudaHelp =>
       'GPU の型番と OS のバージョンを AI に伝え、適切な CUDA バージョンを推薦してもらってください。完全版 CUDA パッケージにはランタイムが含まれるため、通常ツールキットの別途導入は不要です。';
+
+  @override
+  String get outputFormats => '出力形式（複数選択可）';
+
+  @override
+  String get outputFormatsHint =>
+      '複数の形式を同時に選択して一括書き出しできます。少なくとも1つの形式を選択してください。';
+
+  @override
+  String get outputContentMode => '内容モード';
+
+  @override
+  String get contentModeTarget => '訳文のみ';
+
+  @override
+  String get contentModeTargetDescription => '単一言語出力';
+
+  @override
+  String get contentModeBilingual => 'バイリンガル（訳文優先）';
+
+  @override
+  String get contentModeSourceTarget => 'バイリンガル（原文優先）';
+
+  @override
+  String get lrcTimestampPrecision => 'LRC タイムスタンプ精度';
+
+  @override
+  String get lrcPrecisionMs => '3桁ミリ秒 [mm:ss.xxx]';
+
+  @override
+  String get lrcPrecisionMsDescription => '標準の高精度';
+
+  @override
+  String get lrcPrecisionCs => '2桁センチ秒 [mm:ss.xx]';
+
+  @override
+  String get lrcPrecisionCsDescription => '古いプレーヤーや車載機向け';
+
+  @override
+  String get lrcBilingualStyle => 'LRC バイリンガル配置';
+
+  @override
+  String get lrcBilingualSameLine => '1行（スペース区切り）';
+
+  @override
+  String get lrcBilingualSameLineDescription => '[00:12.340] 訳文 原文';
+
+  @override
+  String get lrcBilingualDualLine => '2行（同一タイムスタンプ）';
+
+  @override
+  String get lrcBilingualDualLineDescription => '音楽プレーヤー標準のバイリンガル歌詞';
 }

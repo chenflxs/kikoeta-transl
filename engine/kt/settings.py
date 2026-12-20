@@ -6,7 +6,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 
-from .models import AppSettings
+from .models import (
+    AppSettings,
+    normalize_output_preset,
+    preset_content_mode,
+    preset_format,
+)
 from .paths import DATA_DIR
 from .secure_store import (
     SETTINGS_SECRET_PATHS,
@@ -93,6 +98,23 @@ def merge_settings(base: AppSettings, override: dict | None) -> AppSettings:
         return base
     merged = base.to_dict()
     _deep_update(merged, override)
+    out_override = override.get("output")
+    if isinstance(out_override, dict) and isinstance(merged.get("output"), dict):
+        merged_out = merged["output"]
+        if "preset" in out_override:
+            normalized_preset = normalize_output_preset(str(out_override.get("preset") or ""))
+            if "formats" not in out_override:
+                merged_out["formats"] = [preset_format(normalized_preset)]
+            if "content_mode" not in out_override and "bilingual" not in out_override:
+                merged_out["content_mode"] = preset_content_mode(normalized_preset)
+            elif "bilingual" in out_override and "content_mode" not in out_override:
+                merged_out["content_mode"] = (
+                    "bilingual" if bool(out_override["bilingual"]) else "target"
+                )
+        elif "bilingual" in out_override and "content_mode" not in out_override:
+            merged_out["content_mode"] = (
+                "bilingual" if bool(out_override["bilingual"]) else "target"
+            )
     return AppSettings.from_dict(merged)
 
 

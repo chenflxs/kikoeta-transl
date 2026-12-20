@@ -23,7 +23,16 @@ from kt.lls_sync import sync_cached_lyric
 from kt.cleanup import cleanup_intermediates
 from kt.download import download_http_file
 from kt.crispasr_update import CrispAsrUpdater, local_status as crispasr_status
-from kt.models import AppSettings, JobRequest, OUTPUT_PRESETS, StageFlags
+from kt.models import (
+    AppSettings,
+    JobRequest,
+    LRC_BILINGUAL_STYLES,
+    LRC_TIMESTAMP_PRECISIONS,
+    OUTPUT_CONTENT_MODES,
+    OUTPUT_FORMATS,
+    OUTPUT_PRESETS,
+    StageFlags,
+)
 from kt.recent import (
     delete_all_recent_jobs,
     delete_recent_job,
@@ -988,9 +997,24 @@ def _remote_settings_override(raw: object) -> dict:
             for field, option in value.items():
                 if field == "preset" and option in OUTPUT_PRESETS:
                     continue
-                if field == "formats" and isinstance(option, list) and option in (["lrc"], ["srt"]):
+                if (
+                    field == "formats"
+                    and isinstance(option, list)
+                    and option
+                    and all(isinstance(item, str) and item in OUTPUT_FORMATS for item in option)
+                ):
+                    continue
+                if field == "content_mode" and option in OUTPUT_CONTENT_MODES:
                     continue
                 if field == "bilingual" and isinstance(option, bool):
+                    continue
+                if field == "lrc_bilingual_style" and option in LRC_BILINGUAL_STYLES:
+                    continue
+                if (
+                    field == "lrc_timestamp_precision"
+                    and not isinstance(option, bool)
+                    and option in LRC_TIMESTAMP_PRECISIONS
+                ):
                     continue
                 raise ValueError(f"unsupported output setting: {field}")
         else:

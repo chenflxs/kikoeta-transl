@@ -167,13 +167,24 @@ class TranslateSettings:
     index_compat: bool = False
 
 
+OUTPUT_FORMATS = ("lrc", "srt", "vtt", "ass")
+OUTPUT_CONTENT_MODES = ("target", "bilingual", "source_target")
+LRC_BILINGUAL_STYLES = ("same_line", "dual_line")
+LRC_TIMESTAMP_PRECISIONS = (2, 3)
+
 OUTPUT_PRESETS = (
     "target_lrc",
     "target_srt",
+    "target_vtt",
+    "target_ass",
     "bilingual_lrc",
     "bilingual_srt",
+    "bilingual_vtt",
+    "bilingual_ass",
     "source_target_lrc",
     "source_target_srt",
+    "source_target_vtt",
+    "source_target_ass",
 )
 
 
@@ -182,33 +193,108 @@ def normalize_output_preset(preset: str = "", formats: list[str] | None = None, 
     aliases = {
         "lrc": "target_lrc",
         "srt": "target_srt",
+        "vtt": "target_vtt",
+        "ass": "target_ass",
         "targetlrc": "target_lrc",
         "targetsrt": "target_srt",
+        "targetvtt": "target_vtt",
+        "targetass": "target_ass",
         "bilinguallrc": "bilingual_lrc",
         "bilingualsrt": "bilingual_srt",
+        "bilingualvtt": "bilingual_vtt",
+        "bilingualass": "bilingual_ass",
         "sourcetargetlrc": "source_target_lrc",
         "sourcetargetsrt": "source_target_srt",
+        "sourcetargetvtt": "source_target_vtt",
+        "sourcetargetass": "source_target_ass",
     }
     value = aliases.get(value, value)
     if value in OUTPUT_PRESETS:
         return value
     items = [str(item).lower().lstrip(".") for item in (formats or []) if str(item).strip()]
-    fmt = "srt" if "srt" in items and "lrc" not in items else "lrc"
+    fmt = next((item for item in items if item in OUTPUT_FORMATS), "lrc")
     use_bilingual = bool(bilingual)
     return ("bilingual" if use_bilingual else "target") + "_" + fmt
 
 
 def preset_format(preset: str) -> str:
-    return "srt" if str(preset).endswith("srt") else "lrc"
+    value = str(preset or "").strip().lower()
+    for fmt in OUTPUT_FORMATS:
+        if value == fmt or value.endswith(f"_{fmt}"):
+            return fmt
+    return "lrc"
+
+
+def preset_content_mode(preset: str) -> str:
+    value = str(preset or "").strip().lower()
+    if value.startswith("source_target_"):
+        return "source_target"
+    if value.startswith("bilingual_"):
+        return "bilingual"
+    return "target"
 
 
 def preset_bilingual(preset: str) -> bool:
-    value = str(preset)
-    return value.startswith("bilingual_") or value.startswith("source_target_")
+    return preset_content_mode(preset) != "target"
 
 
 def preset_source_first(preset: str) -> bool:
-    return str(preset).startswith("source_target_")
+    return preset_content_mode(preset) == "source_target"
+
+
+def normalize_output_formats(
+    formats: list[Any] | str | None,
+    fallback_preset: str = "",
+) -> list[str]:
+    if isinstance(formats, str):
+        raw_items: list[Any] = [formats]
+    elif isinstance(formats, (list, tuple, set)):
+        raw_items = list(formats)
+    else:
+        raw_items = []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        fmt = str(item or "").strip().lower().lstrip(".")
+        if fmt in OUTPUT_FORMATS and fmt not in seen:
+            seen.add(fmt)
+            out.append(fmt)
+    if out:
+        return out
+    raw_preset = str(fallback_preset or "").strip()
+    if raw_preset:
+        return [preset_format(normalize_output_preset(raw_preset))]
+    return ["lrc"]
+
+
+def normalize_content_mode(
+    content_mode: Any = "",
+    preset: Any = "",
+    bilingual: Any = None,
+) -> str:
+    mode = str(content_mode or "").strip().lower().replace("-", "_")
+    if mode in OUTPUT_CONTENT_MODES:
+        return mode
+    raw_preset = str(preset or "").strip()
+    if raw_preset:
+        return preset_content_mode(normalize_output_preset(raw_preset))
+    if bilingual is not None:
+        return "bilingual" if bool(bilingual) else "target"
+    return "target"
+
+
+def normalize_lrc_bilingual_style(value: Any) -> str:
+    text = str(value or "").strip().lower().replace("-", "_")
+    return "dual_line" if text == "dual_line" else "same_line"
+
+
+def normalize_lrc_timestamp_precision(value: Any) -> int:
+    if isinstance(value, bool) or value is None or value == "":
+        return 3
+    try:
+        return 2 if int(value) == 2 else 3
+    except (TypeError, ValueError):
+        return 3
 
 
 @dataclass
@@ -216,7 +302,10 @@ class OutputSettings:
     directory: str = ""
     preset: str = "target_lrc"
     formats: list[str] = field(default_factory=lambda: ["lrc"])
+    content_mode: str = "target"
     bilingual: bool = False
+    lrc_bilingual_style: str = "same_line"
+    lrc_timestamp_precision: int = 3
     keep_gt_cache: bool = True
     # Optional suffix inserted before the output extension, e.g. ".fix" or
     # ".zh". An empty suffix preserves the historical file name.
@@ -269,9 +358,13 @@ class AppSettings:
         translate = raw.get("translate") or {}
         openai = translate.get("openai") or {}
         output = raw.get("output") or {}
-        formats = output.get("formats") or ["lrc"]
-        if isinstance(formats, str):
-            formats = [formats]
+        raw_formats = output.get("formats")
+        if isinstance(raw_formats, str):
+            formats = [raw_formats]
+        elif isinstance(raw_formats, list):
+            formats = raw_formats
+        else:
+            formats = []
         return cls(
             ffmpeg_path=str(raw.get("ffmpeg_path") or ""),
             ffprobe_path=str(raw.get("ffprobe_path") or ""),
@@ -513,16 +606,29 @@ def _optional_llama_int(value: Any) -> int | None:
 
 
 def _output_from_dict(output: dict[str, Any], formats: list[Any]) -> OutputSettings:
-    preset = normalize_output_preset(
-        str(output.get("preset") or ""),
-        [str(item) for item in formats if str(item)],
-        bool(output.get("bilingual", False)),
+    raw_preset = str(output.get("preset") or "").strip()
+    resolved_formats = normalize_output_formats(
+        output.get("formats") if "formats" in output else formats,
+        fallback_preset=raw_preset,
     )
+    content_mode = normalize_content_mode(
+        output.get("content_mode"),
+        preset=raw_preset,
+        bilingual=output.get("bilingual") if "bilingual" in output else None,
+    )
+    preset = f"{content_mode}_{resolved_formats[0]}"
     return OutputSettings(
         directory=str(output.get("directory") or ""),
         preset=preset,
-        formats=[preset_format(preset)],
-        bilingual=preset_bilingual(preset),
+        formats=resolved_formats,
+        content_mode=content_mode,
+        bilingual=content_mode != "target",
+        lrc_bilingual_style=normalize_lrc_bilingual_style(
+            output.get("lrc_bilingual_style")
+        ),
+        lrc_timestamp_precision=normalize_lrc_timestamp_precision(
+            output.get("lrc_timestamp_precision")
+        ),
         keep_gt_cache=bool(output.get("keep_gt_cache", True)),
         suffix=str(output.get("suffix") or ""),
         lls_sync=_as_bool(output.get("lls_sync"), False),

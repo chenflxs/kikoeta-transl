@@ -27,9 +27,15 @@ class _ParamsPageState extends State<ParamsPage> {
   bool _busy = false;
   bool _presetsNeedSave = false;
   Future<void>? _pendingAction;
-  String _selectedPreset = 'qwen3';
+  String _selectedPreset = 'kanaria';
   final Map<String, Map<String, dynamic>> _presets = {};
-  static const _basePresets = {'qwen3', 'moss'};
+  static const _basePresets = {
+    'kanaria',
+    'haas-ja-v1.0-dialogue',
+    'haas-ja-v1.5',
+    'qwen3',
+    'moss',
+  };
   late String _savedDraft;
   late final VoidCallback _unregisterPageSaver;
 
@@ -80,9 +86,9 @@ class _ParamsPageState extends State<ParamsPage> {
     'sensitivity': _text(asr['sensitivity'], 'balanced'),
     'seed': _text(asr['seed'], '0'),
     'temperature_inc': _text(asr['temperature_inc'], '0.2'),
-    'vad_max_speech': _text(asr['vad_max_speech_duration_s'], '12'),
+    'vad_max_speech': _text(asr['vad_max_speech_duration_s'], '30'),
     'vad_min_silence': _text(asr['vad_min_silence_duration_ms'], '300'),
-    'vad_model': _text(asr['vad_model'], 'firered'),
+    'vad_model': _text(asr['vad_model'], 'silero'),
     'vad_threshold': _text(asr['vad_threshold'], '0.45'),
     'max_new_tokens': _text(asr['max_new_tokens'], '512'),
     'frequency_penalty': _text(asr['frequency_penalty'], '0.0'),
@@ -99,7 +105,7 @@ class _ParamsPageState extends State<ParamsPage> {
   void _loadFlags(Map asr) {
     enableVad = asr['enable_vad'] != false;
     splitOnPunct = asr['split_on_punct'] != false;
-    forceAligner = asr['force_aligner'] != false;
+    forceAligner = asr['force_aligner'] == true;
     splitOnWord = asr['split_on_word'] == true;
     noFallback = asr['no_fallback'] == true;
     noPunctuation = asr['no_punctuation'] == true;
@@ -127,7 +133,7 @@ class _ParamsPageState extends State<ParamsPage> {
       'template': '${asr['extra_args'] ?? ''}'.trim(),
       'enable_vad': asr['enable_vad'] != false,
       'split_on_punct': asr['split_on_punct'] != false,
-      'force_aligner': asr['force_aligner'] != false,
+      'force_aligner': asr['force_aligner'] == true,
       'split_on_word': asr['split_on_word'] == true,
       'no_fallback': asr['no_fallback'] == true,
       'no_punctuation': asr['no_punctuation'] == true,
@@ -166,6 +172,29 @@ class _ParamsPageState extends State<ParamsPage> {
     // Capture existing parameters once so upgrading does not discard tuning.
     _presetsNeedSave = !_basePresets.every(_presets.containsKey);
     _presets.putIfAbsent('qwen3', () => Map.of(current));
+    for (final sherpaName in const [
+      'kanaria',
+      'haas-ja-v1.0-dialogue',
+      'haas-ja-v1.5',
+    ]) {
+      final preset = {
+        ...defaults,
+        ...?_presets[sherpaName],
+        'enable_vad': true,
+        'force_aligner': false,
+        'split_on_punct': true,
+        'vad_model': 'silero',
+        'vad_threshold': '0.45',
+        'vad_max_speech': '30',
+        'vad_min_silence': '300',
+        'chunk_seconds': '30',
+        'threads': '4',
+        'base_preset': sherpaName,
+      };
+      preset['template'] = _generatedTemplate(preset);
+      _presetsNeedSave |= jsonEncode(_presets[sherpaName]) != jsonEncode(preset);
+      _presets[sherpaName] = preset;
+    }
     // Refresh the built-in preset on upgrade; named custom presets retain tuning.
     // CrispASR 0.8.35 moss-diarize uses greedy decoding without frequency penalty.
     final moss = {
@@ -191,8 +220,10 @@ class _ParamsPageState extends State<ParamsPage> {
     final selected = settings['asr_preset'];
     _selectedPreset = selected is String && _presets.containsKey(selected)
         ? selected
-        : 'qwen3';
-    return _selectedPreset == 'moss' ? Map.of(moss) : current;
+        : 'kanaria';
+    return _basePresets.contains(_selectedPreset) && _selectedPreset != 'qwen3'
+        ? Map.of(_presets[_selectedPreset]!)
+        : current;
   }
 
   void _applyDraft(Map<String, dynamic> values) {
@@ -402,9 +433,9 @@ class _ParamsPageState extends State<ParamsPage> {
       'seed': _option(tokens, ['--seed']) ?? '0',
       'temperature_inc':
           _option(tokens, ['--temperature-inc', '-tpi']) ?? '0.2',
-      'vad_model': _option(tokens, ['--vad-model']) ?? 'firered',
+      'vad_model': _option(tokens, ['--vad-model']) ?? 'silero',
       'vad_threshold': _option(tokens, ['--vad-threshold']) ?? '0.45',
-      'vad_max_speech': _option(tokens, ['--vad-max-speech-duration-s']) ?? '12',
+      'vad_max_speech': _option(tokens, ['--vad-max-speech-duration-s']) ?? '30',
       'vad_min_silence':
           _option(tokens, ['--vad-min-silence-duration-ms']) ?? '300',
       'max_new_tokens': _option(tokens, ['--max-new-tokens', '-n']) ?? '512',
@@ -544,7 +575,7 @@ class _ParamsPageState extends State<ParamsPage> {
 
   Map<String, dynamic> _asrValues() => <String, dynamic>{
     'enable_vad': enableVad,
-    'vad_max_speech_duration_s': _double('vad_max_speech', 12),
+    'vad_max_speech_duration_s': _double('vad_max_speech', 30),
     'vad_min_silence_duration_ms': _int('vad_min_silence', 300),
     'vad_model': field('vad_model').text.trim(),
     'vad_threshold': _double('vad_threshold', 0.45),

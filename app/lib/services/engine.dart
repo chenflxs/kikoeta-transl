@@ -1,13 +1,18 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:http/http.dart' as http;
+import 'package:kt_engine/kt_engine.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../l10n/strings.dart';
+import 'platform_audio_decoder.dart';
+import 'sherpa_onnx_runtime.dart';
 
 const fallbackAsrBackends = [
+  'kanaria',
+  'haas-ja-v1.0-dialogue',
+  'haas-ja-v1.5',
   'whisper',
   'parakeet',
   'canary',
@@ -22,95 +27,79 @@ const fallbackAsrBackends = [
 ];
 
 class EngineClient {
-  EngineClient({this.baseUrl = 'http://127.0.0.1:18765'});
+  EngineClient({
+    this.baseUrl = 'in-process://kt-dart-engine',
+    SherpaRuntime? sherpaRuntime,
+    AudioDecoder? audioDecoder,
+  }) : _customSherpaRuntime = sherpaRuntime,
+       _customAudioDecoder = audioDecoder;
 
   String baseUrl;
-  Process? _process;
-  Timer? _heartbeatTimer;
-  bool _heartbeatInFlight = false;
-  bool _attached = false;
-  Future<void>? _shutdownFuture;
-  http.Client? _eventsClient;
+  final SherpaRuntime? _customSherpaRuntime;
+  final AudioDecoder? _customAudioDecoder;
+  KtDartEngine? _engine;
+  String? _repoRootCache;
   String? startupError;
-  final StringBuffer _startupOutput = StringBuffer();
   static const int port = 18765;
-  static const int _minimumEngineRevision = 8;
 
-  Uri _uri(String path, [Map<String, String>? query]) =>
-      Uri.parse('$baseUrl$path').replace(queryParameters: query);
+  Future<KtDartEngine> _requireEngine() async {
+    final existing = _engine;
+    if (existing != null) return existing;
+    final ok = await ensureStarted();
+    if (!ok || _engine == null) {
+      throw StateError(startupError ?? appL10n.engineStartFailed);
+    }
+    return _engine!;
+  }
 
   Future<bool> health({Duration timeout = const Duration(seconds: 2)}) async {
-    try {
-      final res = await http.get(_uri('/api/health')).timeout(timeout);
-      if (res.statusCode != 200) return false;
-      final payload = _decode(res);
-      final revision = payload['revision'];
-      return payload['ok'] == true &&
-          payload['name'] == 'kikoeta-transl' &&
-          revision is int &&
-          revision >= _minimumEngineRevision;
-    } catch (_) {
-      return false;
-    }
+    final engine = _engine;
+    if (engine == null) return false;
+    final payload = engine.health();
+    final revision = payload['revision'];
+    return payload['ok'] == true &&
+        payload['name'] == 'kikoeta-transl' &&
+        revision is int &&
+        revision >= KtDartEngine.engineRevision;
   }
 
   Future<bool> ensureStarted() async {
     startupError = null;
-    if (await health()) {
-      _attached = _process == null;
-      _startHeartbeat();
-      return true;
-    }
-    _attached = false;
-    if (Platform.isWindows && !await _enginePortAvailable()) return false;
-    final python = _python();
-    final server = _serverPath();
-    if (python == null) {
-      startupError = appL10n.pythonNotFound;
-      return false;
-    }
-    if (server == null) {
-      startupError = appL10n.engineScriptNotFound;
-      return false;
-    }
-    final engineDir = p.dirname(server);
-    final rootDir = p.dirname(engineDir);
-    final pathExtra = [
-      p.join(rootDir, 'bin', 'ffmpeg', 'bin'),
-      p.join(rootDir, 'bin', 'ffmpeg'),
-      p.join(rootDir, 'bin', 'crispasr'),
-    ].join(Platform.isWindows ? ';' : ':');
-    final env = Map<String, String>.from(Platform.environment);
-    final currentPath = env['PATH'] ?? env['Path'] ?? '';
-    env['PATH'] = '$pathExtra${Platform.isWindows ? ';' : ':'}$currentPath';
-    env['Path'] = env['PATH']!;
-    _startupOutput.clear();
+    if (_engine != null) return true;
     try {
-      _process = await Process.start(
-        python,
-        [server, '--host', '127.0.0.1', '--port', '$port'],
-        workingDirectory: engineDir,
-        environment: env,
-        mode: ProcessStartMode.normal,
+      final root = _detectRepoRoot();
+      _repoRootCache = root;
+      final paths = await _resolveEnginePaths(root);
+      final engine = KtDartEngine(
+        paths: paths,
+        audioDecoder:
+            _customAudioDecoder ?? PlatformAudioDecoder(repoRoot: root),
+        sherpaRuntime: _customSherpaRuntime ?? const SherpaOnnxRuntime(),
       );
-      _watchProcess(_process!);
-    } on ProcessException catch (error) {
-      startupError = appL10n.pythonStartFailed(error.message);
+      await engine.init();
+      _engine = engine;
+      return true;
+    } catch (error) {
+      startupError = '$error';
       return false;
     }
-    for (var i = 0; i < 30; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (await health()) {
-        _startHeartbeat();
-        return true;
-      }
-      if (_process == null) return false;
+  }
+
+  Future<EnginePaths> _resolveEnginePaths(String? repoRoot) async {
+    if (repoRoot != null && PlatformAudioDecoder.isDesktop) {
+      return EnginePaths.fromRepoRoot(repoRoot);
     }
-    final detail = _startupOutput.toString().trim();
-    startupError ??= detail.isEmpty
-        ? appL10n.engineTimeout
-        : appL10n.engineTimeoutDetails(detail);
-    return false;
+    final docs = await getApplicationDocumentsDirectory();
+    final rootDir = p.join(docs.path, 'kikoeta_transl');
+    return EnginePaths(
+      rootDir: rootDir,
+      dataDir: p.join(rootDir, 'data'),
+      workDir: p.join(rootDir, 'work'),
+      cacheDir: p.join(rootDir, 'data', 'kikoeta_cache'),
+      modelsDir: p.join(rootDir, 'models'),
+      dictsDir: p.join(rootDir, 'dicts'),
+      outputDir: p.join(rootDir, 'output'),
+    );
   }
 
   Future<bool> restart() async {
@@ -118,204 +107,82 @@ class EngineClient {
     return ensureStarted();
   }
 
-  Future<void> shutdown() {
-    final inFlight = _shutdownFuture;
-    if (inFlight != null) return inFlight;
-    late final Future<void> shutdownFuture;
-    shutdownFuture = _shutdownNow().whenComplete(() {
-      if (identical(_shutdownFuture, shutdownFuture)) {
-        _shutdownFuture = null;
-      }
-    });
-    _shutdownFuture = shutdownFuture;
-    return shutdownFuture;
+  Future<void> shutdown() async {
+    final engine = _engine;
+    if (engine == null) return;
+    await engine.shutdown();
+    _engine = null;
   }
 
-  Future<void> _shutdownNow() async {
-    _stopHeartbeat();
-    _cancelEventsRequest();
-    final process = _process;
-    final attached = _attached;
-    _attached = false;
-    if ((process != null || attached) && await health()) {
-      try {
-        await http
-            .post(_uri('/api/shutdown'))
-            .timeout(const Duration(seconds: 2));
-      } catch (_) {
-        // The process may already be stopping or the HTTP listener may be gone.
-      }
-    }
-    _process = null;
-    if (process == null) return;
-    try {
-      await process.exitCode.timeout(const Duration(seconds: 3));
-    } catch (_) {
-      try {
-        process.kill(ProcessSignal.sigterm);
-      } catch (_) {}
-      try {
-        await process.exitCode.timeout(const Duration(seconds: 2));
-      } catch (_) {
-        try {
-          process.kill(ProcessSignal.sigkill);
-        } catch (_) {}
-      }
-    }
+  Future<void> forceShutdown() => shutdown();
+
+  Future<Map<String, dynamic>> settings() async {
+    final engine = await _requireEngine();
+    return engine.settings();
   }
 
-  Future<bool> _enginePortAvailable() async {
-    try {
-      // The engine binds the port itself. Probe for an active listener so
-      // connections lingering after a restart do not cause a false conflict.
-      final socket = await Socket.connect(
-        InternetAddress.loopbackIPv4,
-        port,
-        timeout: const Duration(milliseconds: 300),
-      );
-      socket.destroy();
-    } on SocketException {
-      return true;
-    }
-    startupError = appL10n.enginePortUnavailable(port);
-    return false;
+  Future<Map<String, dynamic>> crispAsrStatus() async {
+    final engine = _engine;
+    return {
+      'installed': engine != null,
+      'version': 'sherpa-onnx (built-in)',
+      'dir': engine?.paths.modelsDir ?? '',
+      'runtime': 'sherpa-onnx',
+      'migrated': true,
+      'message': '已迁移到内置 sherpa-onnx 运行时',
+    };
   }
 
-  void _watchProcess(Process process) {
-    process.stdout.transform(utf8.decoder).listen(_startupOutput.write);
-    process.stderr.transform(utf8.decoder).listen(_startupOutput.write);
-    process.exitCode.then((code) {
-      if (!identical(_process, process)) return;
-      _process = null;
-      _stopHeartbeat();
-      final detail = _startupOutput.toString().trim();
-      startupError = detail.isEmpty
-          ? appL10n.engineExitedCode(code)
-          : appL10n.engineExitedDetails(detail);
-    });
+  Future<Map<String, dynamic>> crispAsrReleases() async {
+    throw StateError('已迁移到内置 sherpa-onnx 运行时，无需下载 CrispASR');
   }
 
-  void _startHeartbeat() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => unawaited(_sendHeartbeat()),
-    );
-    unawaited(_sendHeartbeat());
+  Future<Map<String, dynamic>> crispAsrUpdateStatus() async => const {
+    'phase': 'idle',
+    'error': '已迁移到内置 sherpa-onnx 运行时',
+  };
+
+  Future<Map<String, dynamic>> installCrispAsr(int assetId) async {
+    throw StateError('已迁移到内置 sherpa-onnx 运行时，无需安装 CrispASR');
   }
 
-  void _stopHeartbeat() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-  }
-
-  Future<void> _sendHeartbeat() async {
-    if (_heartbeatInFlight) return;
-    _heartbeatInFlight = true;
-    try {
-      await http
-          .post(_uri('/api/client-heartbeat'))
-          .timeout(const Duration(seconds: 2));
-    } catch (_) {
-      // The engine watchdog handles a disappeared client; the next tick can retry.
-    } finally {
-      _heartbeatInFlight = false;
-    }
-  }
-
-  Future<void> forceShutdown() async {
-    _stopHeartbeat();
-    _cancelEventsRequest();
-    final process = _process;
-    _process = null;
-    final attached = _attached;
-    _attached = false;
-
-    if (process == null) {
-      // This client may have attached to an already-running engine, in which
-      // case no Process handle is available. Ask it to stop and rely on its
-      // heartbeat watchdog if the request cannot be delivered in time.
-      final timeout = const Duration(milliseconds: 250);
-      if (!attached || !await health(timeout: timeout)) return;
-      try {
-        await http.post(_uri('/api/shutdown')).timeout(timeout);
-      } catch (_) {}
-      return;
-    }
-
-    if (Platform.isWindows) {
-      try {
-        final result = await Process.run('taskkill', [
-          '/PID',
-          '${process.pid}',
-          '/T',
-          '/F',
-        ]).timeout(const Duration(milliseconds: 600));
-        if (result.exitCode == 0) return;
-      } catch (_) {}
-    }
-
-    try {
-      process.kill(ProcessSignal.sigkill);
-    } catch (_) {}
-  }
-
-  Future<Map<String, dynamic>> settings() async => _get('/api/settings');
-
-  Future<Map<String, dynamic>> crispAsrStatus() =>
-      _crispAsrRequest('/api/crispasr');
-
-  Future<Map<String, dynamic>> crispAsrReleases() =>
-      _crispAsrRequest('/api/crispasr/releases');
-
-  Future<Map<String, dynamic>> crispAsrUpdateStatus() =>
-      _crispAsrRequest('/api/crispasr/update');
-
-  Future<Map<String, dynamic>> installCrispAsr(int assetId) =>
-      _crispAsrRequest('/api/crispasr/update', body: {'asset_id': assetId});
-
-  Future<Map<String, dynamic>> cancelCrispAsrUpdate() =>
-      _crispAsrRequest('/api/crispasr/cancel', body: const {});
-
-  Future<Map<String, dynamic>> _crispAsrRequest(
-    String path, {
-    Map<String, dynamic>? body,
-  }) async {
-    final response =
-        await (body == null
-                ? http.get(_uri(path))
-                : http.post(
-                    _uri(path),
-                    headers: {'content-type': 'application/json'},
-                    body: jsonEncode(body),
-                  ))
-            .timeout(const Duration(seconds: 90));
-    final payload = _decode(response);
-    if (response.statusCode >= 400) {
-      throw StateError(
-        payload['error']?.toString() ?? 'HTTP ${response.statusCode}',
-      );
-    }
-    return payload;
-  }
+  Future<Map<String, dynamic>> cancelCrispAsrUpdate() async => const {
+    'phase': 'idle',
+  };
 
   Future<Map<String, dynamic>> saveSettings(Map<String, dynamic> body) async {
-    final res = await http
-        .put(
-          _uri('/api/settings'),
-          headers: {'content-type': 'application/json'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 10));
-    return _decode(res);
+    final engine = await _requireEngine();
+    return engine.saveSettings(body);
   }
 
   Future<Map<String, dynamic>> tools() async {
-    try {
-      final remote = await _get('/api/tools');
-      if (_hasTools(remote)) return remote;
-    } catch (_) {}
-    return scanBundled();
+    final engine = _engine;
+    if (engine == null) return scanBundled();
+    final payload = Map<String, dynamic>.from(engine.tools());
+    if (PlatformAudioDecoder.isDesktop) {
+      final root = _repoRootCache ?? _detectRepoRoot();
+      final configuredFfmpeg =
+          '${(engine.settings()['ffmpeg_path'] ?? '')}'.trim();
+      final ffmpeg = PlatformAudioDecoder.resolveFfmpegPath(
+        repoRoot: root,
+        configuredPath: configuredFfmpeg,
+      );
+      final ffprobe = PlatformAudioDecoder.resolveFfprobePath(
+        repoRoot: root,
+        ffmpegPath: ffmpeg,
+      );
+      payload['ffmpeg'] = ffmpeg ?? '';
+      payload['ffprobe'] = ffprobe ?? '';
+      payload['ffmpeg_error'] = ffmpeg == null ? appL10n.ffmpegNotFound : '';
+    }
+    final asr = payload['asr'];
+    if (asr is Map) {
+      payload['asr'] = {
+        ...asr,
+        'backends': fallbackAsrBackends,
+      };
+    }
+    return payload;
   }
 
   Future<List<String>> listOpenAiModels({
@@ -323,28 +190,8 @@ class EngineClient {
     String apiKey = '',
     String kind = '',
   }) async {
-    final res = await http
-        .post(
-          _uri('/api/models/openai'),
-          headers: {'content-type': 'application/json'},
-          body: jsonEncode({
-            'base_url': baseUrl,
-            'api_key': apiKey,
-            'kind': kind,
-          }),
-        )
-        .timeout(const Duration(seconds: 20));
-    final data = _decode(res);
-    final error = data['error']?.toString();
-    if (error != null && error.isNotEmpty) {
-      throw Exception(error);
-    }
-    final models = data['models'];
-    if (models is! List) return const [];
-    return [
-      for (final item in models)
-        if ('$item'.trim().isNotEmpty) '$item'.trim(),
-    ];
+    final engine = await _requireEngine();
+    return engine.listOpenAiModels(baseUrl: baseUrl, apiKey: apiKey);
   }
 
   Future<Map<String, dynamic>> createJob({
@@ -354,6 +201,7 @@ class EngineClient {
     String additionalText = '',
     List<String> additionalFiles = const [],
   }) async {
+    final engine = await _requireEngine();
     final text = additionalText.trim();
     final sections = <String>[if (text.isNotEmpty) text];
     for (final file in additionalFiles) {
@@ -366,279 +214,116 @@ class EngineClient {
         throw StateError(appL10n.referenceFileReadFailed(name));
       }
     }
-    final res = await http.post(
-      _uri('/api/jobs'),
-      headers: {'content-type': 'application/json'},
-      body: jsonEncode({
-        'files': files,
-        if (sections.isNotEmpty) 'additional_context': sections.join('\n\n'),
-        'flags': {
-          'enable_correct': enableCorrect,
-          'enable_translate': enableTranslate,
-        },
-      }),
+    return engine.createJob(
+      JobRequest(
+        files: files,
+        flags: StageFlags(
+          enableCorrect: enableCorrect,
+          enableTranslate: enableTranslate,
+        ),
+        additionalContext: sections.join('\n\n'),
+      ),
+      source: PlatformAudioDecoder.isDesktop ? 'desktop' : 'mobile',
     );
-    final payload = _decode(res);
-    if (res.statusCode != 201) {
-      throw StateError(payload['error']?.toString() ?? appL10n.jobSubmitFailed);
-    }
-    return payload;
   }
 
-  Future<Map<String, dynamic>> job(String id) async => _get('/api/jobs/$id');
+  Future<Map<String, dynamic>> job(String id) async {
+    final engine = await _requireEngine();
+    return engine.job(id);
+  }
 
   Future<List<Map<String, dynamic>>> jobs() async {
-    final payload = await _get('/api/jobs');
-    final items = payload['jobs'];
-    if (items is! List) return const [];
-    return [
-      for (final item in items)
-        if (item is Map) Map<String, dynamic>.from(item),
-    ];
+    final engine = await _requireEngine();
+    return engine.jobs();
   }
 
   Future<List<Map<String, dynamic>>> recentJobs() async {
-    final res = await http
-        .get(_uri('/api/recent'))
-        .timeout(const Duration(seconds: 8));
-    final payload = _decode(res);
-    if (res.statusCode != 200) {
-      throw StateError(
-        payload['error']?.toString() ?? appL10n.recentLoadFailed,
-      );
-    }
-    final items = payload['entries'];
-    if (items is! List) return const [];
-    return [
-      for (final item in items)
-        if (item is Map) Map<String, dynamic>.from(item),
-    ];
+    final engine = await _requireEngine();
+    return engine.recentJobs();
   }
 
   Future<int> deleteRecentCache(String jobId) async {
-    final res = await http
-        .delete(_uri('/api/recent/${Uri.encodeComponent(jobId)}/cache'))
-        .timeout(const Duration(seconds: 30));
-    final payload = _decode(res);
-    if (res.statusCode != 200) {
-      throw StateError(
-        payload['error']?.toString() ?? appL10n.cacheClearFailed,
-      );
-    }
-    return (payload['freed_bytes'] as num?)?.toInt() ?? 0;
+    final engine = await _requireEngine();
+    return engine.deleteRecentCache(jobId);
   }
 
   Future<void> deleteRecentJob(String jobId) async {
-    final res = await http
-        .delete(_uri('/api/recent/${Uri.encodeComponent(jobId)}'))
-        .timeout(const Duration(seconds: 30));
-    final payload = _decode(res);
-    if (res.statusCode != 200) {
-      throw StateError(
-        payload['error']?.toString() ?? appL10n.recentDeleteFailed,
-      );
-    }
+    final engine = await _requireEngine();
+    engine.deleteRecentJob(jobId);
   }
 
   Future<int> deleteAllRecentJobs() async {
-    final res = await http
-        .delete(_uri('/api/recent'))
-        .timeout(const Duration(seconds: 60));
-    final payload = _decode(res);
-    if (res.statusCode != 200) {
-      throw StateError(
-        payload['error']?.toString() ?? appL10n.recentDeleteFailed,
-      );
-    }
-    return (payload['deleted_count'] as num?)?.toInt() ?? 0;
+    final engine = await _requireEngine();
+    return engine.deleteAllRecentJobs();
   }
 
   Future<List<Map<String, dynamic>>> llsCache() async {
-    final res = await http
-        .get(_uri('/api/lls/cache'))
-        .timeout(const Duration(seconds: 8));
-    final payload = _decode(res);
-    if (res.statusCode != 200) {
-      throw StateError(
-        payload['error']?.toString() ?? appL10n.lyricsCacheLoadFailed,
-      );
-    }
-    return [
-      for (final item in payload['entries'] as List)
-        Map<String, dynamic>.from(item as Map),
-    ];
+    final engine = await _requireEngine();
+    return engine.llsCache();
   }
 
   Future<void> pushLlsCachedFile(String jobId, int index) async {
-    final res = await http
-        .post(_uri('/api/lls/cache/${Uri.encodeComponent(jobId)}/files/$index'))
-        .timeout(const Duration(seconds: 75));
-    final payload = _decode(res);
-    if (res.statusCode != 200 || payload['uploaded'] != 1) {
-      throw StateError(
-        payload['error']?.toString() ?? appL10n.lyricsCachePushFailed,
-      );
-    }
+    final engine = await _requireEngine();
+    await engine.pushLlsCachedFile(jobId, index);
   }
 
   Future<Map<String, dynamic>> events(String id, int after) async {
-    final client = http.Client();
-    _eventsClient = client;
-    try {
-      final res = await client
-          .get(_uri('/api/jobs/$id/events', {'after': '$after'}))
-          .timeout(const Duration(seconds: 25));
-      return _decode(res);
-    } finally {
-      if (identical(_eventsClient, client)) _eventsClient = null;
-      client.close();
-    }
-  }
-
-  void _cancelEventsRequest() {
-    _eventsClient?.close();
-    _eventsClient = null;
+    final engine = await _requireEngine();
+    return engine.events(id, after, timeout: const Duration(seconds: 15));
   }
 
   Future<void> cancel(String id) async {
-    await http.post(_uri('/api/jobs/$id/cancel'));
-  }
-
-  Future<Map<String, dynamic>> _get(
-    String path, {
-    Map<String, String>? query,
-    Duration timeout = const Duration(seconds: 8),
-  }) async {
-    final res = await http.get(_uri(path, query)).timeout(timeout);
-    return _decode(res);
-  }
-
-  Map<String, dynamic> _decode(http.Response res) {
-    final data = jsonDecode(utf8.decode(res.bodyBytes));
-    if (data is Map) return Map<String, dynamic>.from(data);
-    return {'data': data};
-  }
-
-  bool _hasTools(Map<String, dynamic> payload) {
-    final asr = payload['asr'];
-    final dicts = payload['gt_dicts'];
-    final ffmpeg = payload['ffmpeg']?.toString() ?? '';
-    final models = asr is Map ? asr['models'] : null;
-    return ffmpeg.isNotEmpty ||
-        (models is List && models.isNotEmpty) ||
-        (dicts is List && dicts.isNotEmpty);
+    final engine = _engine;
+    if (engine == null) return;
+    engine.cancel(id);
   }
 
   Map<String, dynamic> scanBundled() {
-    final root = _repoRoot();
-    final ffmpegDir = Directory(p.join(root, 'bin', 'ffmpeg'));
-    final asrDir = Directory(p.join(root, 'bin', 'crispasr'));
-    final llamaDir = Directory(p.join(root, 'bin', 'llama'));
-    final dictDir = Directory(p.join(root, 'engine', 'GalTransl', 'Dict'));
-    final ffmpeg = _firstFile([
-      p.join(ffmpegDir.path, 'bin', 'ffmpeg.exe'),
-      p.join(ffmpegDir.path, 'ffmpeg.exe'),
-      p.join(root, 'bin', 'ffmpeg.exe'),
-    ]);
-    final ffprobeCandidates = <String>[
-      p.join(ffmpegDir.path, 'bin', 'ffprobe.exe'),
-      p.join(ffmpegDir.path, 'ffprobe.exe'),
-    ];
-    if (ffmpeg != null) {
-      ffprobeCandidates.add(p.join(p.dirname(ffmpeg), 'ffprobe.exe'));
-    }
-    final ffprobe = _firstFile(ffprobeCandidates);
-    final asrExe = _firstFile([
-      p.join(asrDir.path, 'crispasr.exe'),
-      p.join(asrDir.path, 'crispasr'),
-    ]);
-    final ggufs = _listNames(asrDir, '.gguf');
-    final llamaModels = _listNames(llamaDir, '.gguf')
-        .where(
-          (name) =>
-              !RegExp(
-                r'-\d{5}-of-\d{5}\.gguf$',
-                caseSensitive: false,
-              ).hasMatch(name) ||
-              RegExp(
-                r'-00001-of-\d{5}\.gguf$',
-                caseSensitive: false,
-              ).hasMatch(name),
-        )
-        .toList();
-    final models = [
-      for (final name in ggufs)
-        if (!name.toLowerCase().contains('aligner') &&
-            !name.toLowerCase().contains('alignment'))
-          name,
-    ];
-    final aligners = [
-      for (final name in ggufs)
-        if (name.toLowerCase().contains('aligner') ||
-            name.toLowerCase().contains('alignment'))
-          name,
-    ];
-    final dicts = <Map<String, dynamic>>[];
-    if (dictDir.existsSync()) {
-      final files = dictDir
-          .listSync()
-          .whereType<File>()
-          .where((item) => item.path.toLowerCase().endsWith('.txt'))
-          .toList();
-      files.sort((a, b) => p.basename(a.path).compareTo(p.basename(b.path)));
-      for (final file in files) {
-        final name = p.basename(file.path);
-        var count = 0;
-        try {
-          count = file
-              .readAsLinesSync(encoding: utf8)
-              .where(
-                (line) =>
-                    line.trim().isNotEmpty &&
-                    !line.startsWith(r'\\') &&
-                    !line.startsWith('//'),
-              )
-              .length;
-        } catch (_) {}
-        final lower = name.toLowerCase();
-        String category = 'pre';
-        if (lower.contains('gpt')) {
-          category = 'gpt';
-        } else if (name.contains('译后') || lower.contains('post')) {
-          category = 'post';
-        }
-        dicts.add({
-          'name': name,
-          'path': file.path,
-          'category': category,
-          'count': count,
-        });
-      }
-    }
+    final root = _detectRepoRoot() ?? '';
+    final paths = root.isEmpty ? null : EnginePaths.fromRepoRoot(root);
+    final scan = paths == null
+        ? const SherpaModelScan(models: [], vadModelPath: '')
+        : scanSherpaModels(paths.modelsDirectory);
+    final ffmpeg = PlatformAudioDecoder.isDesktop
+        ? PlatformAudioDecoder.resolveFfmpegPath(repoRoot: root)
+        : null;
+    final ffprobe = PlatformAudioDecoder.isDesktop
+        ? PlatformAudioDecoder.resolveFfprobePath(
+            repoRoot: root,
+            ffmpegPath: ffmpeg,
+          )
+        : null;
     return {
+      'engine': 'dart-sherpa-onnx',
       'ffmpeg': ffmpeg ?? '',
       'ffprobe': ffprobe ?? '',
-      'ffmpeg_error': ffmpeg == null ? appL10n.ffmpegNotFound : '',
+      'ffmpeg_error':
+          PlatformAudioDecoder.isDesktop && ffmpeg == null
+              ? appL10n.ffmpegNotFound
+              : '',
       'asr': {
-        'dir': asrDir.path,
-        'models': models,
-        'aligners': aligners,
-        'executable': asrExe ?? '',
+        'runtime': 'sherpa-onnx',
+        'runtime_ready': true,
+        'dir': paths?.modelsDir ?? '',
+        'models': [for (final m in scan.models) m.id],
+        'model_details': [for (final m in scan.models) m.toMap()],
+        'aligners': const <String>[],
+        'vad_model_path': scan.vadModelPath,
+        'executable': 'sherpa-onnx',
         'backends': fallbackAsrBackends,
       },
       'llama': {
-        'dir': llamaDir.path,
-        'executable':
-            _firstFile([p.join(llamaDir.path, 'llama-server.exe')]) ?? '',
-        'models': llamaModels,
+        'dir': '',
+        'executable': '',
+        'models': const <String>[],
         'host': '127.0.0.1',
         'port': 18766,
         'endpoint': 'http://127.0.0.1:18766/v1',
         'locked': true,
         'status': 'stopped',
       },
-      'dict_dir': dictDir.path,
-      'gt_dicts': dicts,
+      'dict_dir': paths?.dictsDir ?? '',
+      'gt_dicts': const <Map<String, dynamic>>[],
       'source_langs': [
         {'id': 'ja', 'label': 'ja · 日本語'},
         {'id': 'en', 'label': 'en · English'},
@@ -667,23 +352,10 @@ class EngineClient {
     };
   }
 
-  List<String> _listNames(Directory dir, String ext) {
-    if (!dir.existsSync()) return <String>[];
-    final names = dir
-        .listSync()
-        .whereType<File>()
-        .map((item) => p.basename(item.path))
-        .where((name) => name.toLowerCase().endsWith(ext))
-        .toList();
-    names.sort();
-    return names;
-  }
+  bool get hasRepo => _detectRepoRoot() != null;
 
-  bool get hasRepo => _serverPath() != null;
-
-  String _repoRoot() {
-    final server = _serverPath();
-    if (server != null) return p.dirname(p.dirname(server));
+  String? _detectRepoRoot() {
+    if (!PlatformAudioDecoder.isDesktop) return null;
     final seeds = [
       Directory.current.path,
       File(Platform.resolvedExecutable).parent.path,
@@ -691,51 +363,10 @@ class EngineClient {
     for (final seed in seeds) {
       var dir = Directory(seed);
       for (var i = 0; i < 8; i++) {
-        if (Directory(p.join(dir.path, 'bin', 'crispasr')).existsSync() ||
-            File(p.join(dir.path, 'engine', 'server.py')).existsSync()) {
+        if (File(p.join(dir.path, 'engine', 'server.py')).existsSync() ||
+            Directory(p.join(dir.path, 'bin', 'sherpa-onnx')).existsSync() ||
+            File(p.join(dir.path, 'dart_engine', 'pubspec.yaml')).existsSync()) {
           return dir.path;
-        }
-        final parent = dir.parent;
-        if (parent.path == dir.path) break;
-        dir = parent;
-      }
-    }
-    return Directory.current.path;
-  }
-
-  String? _firstFile(List<String> paths) {
-    for (final item in paths) {
-      if (File(item).existsSync()) return File(item).absolute.path;
-    }
-    return null;
-  }
-
-  String? _python() {
-    for (final name in ['python', 'python3', 'py']) {
-      try {
-        final result = Process.runSync(name, [
-          '-c',
-          'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)',
-        ], runInShell: true);
-        if (result.exitCode == 0) return name;
-      } on ProcessException catch (_) {}
-    }
-    return null;
-  }
-
-  String? _serverPath() {
-    final seeds = [
-      Directory.current.path,
-      File(Platform.resolvedExecutable).parent.path,
-    ];
-    for (final seed in seeds) {
-      var dir = Directory(seed);
-      for (var i = 0; i < 8; i++) {
-        final nested = File(p.join(dir.path, 'engine', 'server.py'));
-        if (nested.existsSync()) return nested.absolute.path;
-        if (p.basename(dir.path).toLowerCase() == 'engine') {
-          final direct = File(p.join(dir.path, 'server.py'));
-          if (direct.existsSync()) return direct.absolute.path;
         }
         final parent = dir.parent;
         if (parent.path == dir.path) break;

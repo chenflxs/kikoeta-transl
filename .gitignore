@@ -48,6 +48,9 @@ app/coverage/
 app/analyze_err.txt
 app/analyze_out.txt
 app/windows/flutter/ephemeral/
+dart_engine/.dart_tool/
+dart_engine/.pub-cache/
+dart_engine/build/
 
 # Bundled third-party executables and models are obtained separately.
 bin/ffmpeg/**

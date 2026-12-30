@@ -248,6 +248,15 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openUrl(String url) async {
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已复制链接：$url')),
+        );
+      }
+      return;
+    }
     if (Platform.isWindows) {
       await Process.start('explorer.exe', [url]);
     } else if (Platform.isMacOS) {

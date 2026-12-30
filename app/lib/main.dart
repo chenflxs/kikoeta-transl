@@ -27,25 +27,29 @@ import 'widgets/windows_frame.dart';
 
 final appState = AppState();
 final navigatorKey = GlobalKey<NavigatorState>();
+final bool _isDesktop =
+    Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await windowManager.ensureInitialized();
-  if (Platform.isWindows) {
-    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+  if (_isDesktop) {
+    await windowManager.ensureInitialized();
+    if (Platform.isWindows) {
+      await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+    }
+    await windowManager.setPreventClose(true);
+    final options = WindowOptions(
+      size: Size(1180, 760),
+      minimumSize: Size(900, 600),
+      title: 'Kikoeta Transl',
+    );
+    unawaited(
+      windowManager.waitUntilReadyToShow(options, () async {
+        await windowManager.show();
+        await windowManager.focus();
+      }),
+    );
   }
-  await windowManager.setPreventClose(true);
-  final options = WindowOptions(
-    size: Size(1180, 760),
-    minimumSize: Size(900, 600),
-    title: 'Kikoeta Transl',
-  );
-  unawaited(
-    windowManager.waitUntilReadyToShow(options, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    }),
-  );
   runApp(const KtApp());
   unawaited(appState.bootstrap());
 }
@@ -87,21 +91,25 @@ class _KtAppState extends State<KtApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    windowManager.addListener(this);
-    tray.trayManager.addListener(this);
+    if (_isDesktop) {
+      windowManager.addListener(this);
+      tray.trayManager.addListener(this);
+      unawaited(_initTray());
+      appState.languageNotifier.addListener(_refreshTrayLanguage);
+    }
     _revealAnim.addStatusListener(_onRevealStatus);
     ThemeReveal.instance.bind(_switchThemeWithReveal);
-    unawaited(_initTray());
-    appState.languageNotifier.addListener(_refreshTrayLanguage);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    appState.languageNotifier.removeListener(_refreshTrayLanguage);
-    tray.trayManager.removeListener(this);
-    unawaited(tray.trayManager.destroy());
-    windowManager.removeListener(this);
+    if (_isDesktop) {
+      appState.languageNotifier.removeListener(_refreshTrayLanguage);
+      tray.trayManager.removeListener(this);
+      unawaited(tray.trayManager.destroy());
+      windowManager.removeListener(this);
+    }
     _revealImage?.dispose();
     _revealCurve.dispose();
     _revealAnim.dispose();
@@ -210,6 +218,7 @@ class _KtAppState extends State<KtApp>
   };
 
   Future<void> _initTray() async {
+    if (!_isDesktop) return;
     try {
       await tray.trayManager.setIcon('windows/runner/resources/app_icon.ico');
       await tray.trayManager.setToolTip('Kikoeta Transl');
@@ -230,17 +239,19 @@ class _KtAppState extends State<KtApp>
 
   @override
   void onWindowMinimize() {
-    if (_closing) return;
+    if (_closing || !_isDesktop) return;
     unawaited(_hideToTray());
   }
 
   Future<void> _hideToTray() async {
+    if (!_isDesktop) return;
     try {
       await windowManager.hide();
     } catch (_) {}
   }
 
   Future<void> _showWindow() async {
+    if (!_isDesktop) return;
     try {
       if (await windowManager.isMinimized()) {
         await windowManager.restore();
@@ -257,6 +268,7 @@ class _KtAppState extends State<KtApp>
 
   @override
   void onTrayIconRightMouseDown() {
+    if (!_isDesktop) return;
     unawaited(tray.trayManager.popUpContextMenu());
   }
 
@@ -331,27 +343,29 @@ class _KtAppState extends State<KtApp>
       return;
     }
 
-    try {
-      await tray.trayManager.destroy().timeout(
-        const Duration(milliseconds: 150),
-      );
-    } catch (_) {}
+    if (_isDesktop) {
+      try {
+        await tray.trayManager.destroy().timeout(
+          const Duration(milliseconds: 150),
+        );
+      } catch (_) {}
 
-    // Remove the UI first. Flutter/plugin disposal and network futures are not
-    // part of the user-visible close path anymore.
-    try {
-      await windowManager.hide().timeout(const Duration(milliseconds: 150));
-    } catch (_) {}
+      // Remove the UI first. Flutter/plugin disposal and network futures are not
+      // part of the user-visible close path anymore.
+      try {
+        await windowManager.hide().timeout(const Duration(milliseconds: 150));
+      } catch (_) {}
+    }
 
-    // Give process-tree termination a small, fixed budget, then end the
-    // desktop process unconditionally. The engine watchdog remains a fallback
-    // for an engine instance that was not started by this client.
+    // Give engine shutdown a small, fixed budget, then end the desktop process.
     try {
       await appState.forceShutdownEngine().timeout(
         const Duration(milliseconds: 750),
       );
     } catch (_) {}
-    exit(0);
+    if (_isDesktop) {
+      exit(0);
+    }
   }
 
   @override

@@ -211,6 +211,10 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
 
   Future<void> _openCudaDownload() async {
     const url = 'https://developer.nvidia.com/cuda-downloads';
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+      if (mounted) setState(() => _error = '移动端不支持桌面 CUDA 运行时，请复制链接：$url');
+      return;
+    }
     try {
       if (Platform.isWindows) {
         await Process.start('explorer.exe', [url]);

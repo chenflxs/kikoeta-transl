@@ -57,7 +57,7 @@ class _ModelsPageState extends State<ModelsPage> {
     asrModel = TextEditingController(text: '${asr['model'] ?? ''}');
     asrAligner = TextEditingController(text: '${asr['aligner'] ?? ''}');
     asrBackend = TextEditingController(
-      text: '${asr['backend'] ?? 'qwen3-1.7b'}',
+      text: '${asr['backend'] ?? 'kanaria'}',
     );
     asrLang = TextEditingController(
       text: '${s['source_lang'] ?? asr['language'] ?? 'ja'}',
@@ -99,7 +99,7 @@ class _ModelsPageState extends State<ModelsPage> {
     final loaded = <String, dynamic>{
       'asrModel': '${asr['model'] ?? ''}',
       'asrAligner': '${asr['aligner'] ?? ''}',
-      'asrBackend': '${asr['backend'] ?? 'qwen3-1.7b'}',
+      'asrBackend': '${asr['backend'] ?? 'kanaria'}',
       'asrLang': '${s['source_lang'] ?? asr['language'] ?? 'ja'}',
       'llamaModel': '${s['llama_model'] ?? ''}',
       'llamaCtxSize': '${s['llama_ctx_size'] ?? ''}',
@@ -376,6 +376,10 @@ class _ModelsPageState extends State<ModelsPage> {
       );
       return;
     }
+    if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+      _toast('移动端暂不支持直接打开系统文件管理器：$path');
+      return;
+    }
     try {
       if (Platform.isWindows) {
         await Process.start('explorer.exe', [
@@ -481,7 +485,7 @@ class _ModelsPageState extends State<ModelsPage> {
                 KtComboField(
                   controller: asrBackend,
                   label: 'backend',
-                  hint: 'qwen3-1.7b',
+                  hint: 'kanaria',
                   options: backends.isEmpty ? fallbackAsrBackends : backends,
                 ),
                 KtComboField(

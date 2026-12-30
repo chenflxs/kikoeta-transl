@@ -59,6 +59,13 @@ class _RecentPageState extends State<RecentPage> {
       if (!await File(path).exists()) {
         throw FileSystemException(appL10n.fileNotFound);
       }
+      if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('移动端暂不支持直接打开外部文件：$path')),
+        );
+        return;
+      }
       if (Platform.isWindows) {
         await Process.start('explorer.exe', [
           path,

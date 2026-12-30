@@ -1,8 +1,16 @@
+const _presetFamilies = [
+  'kanaria',
+  'haas-ja-v1.0-dialogue',
+  'haas-ja-v1.5',
+  'qwen3',
+  'moss',
+];
+
 String? asrPresetFamily(String name, {Object? basePreset}) {
-  for (final family in const ['qwen3', 'moss']) {
+  for (final family in _presetFamilies) {
     if (basePreset == family) return family;
   }
-  for (final family in const ['qwen3', 'moss']) {
+  for (final family in _presetFamilies) {
     if (name == family || name.startsWith('$family-自定义预设')) return family;
   }
   return null;
@@ -10,6 +18,21 @@ String? asrPresetFamily(String name, {Object? basePreset}) {
 
 String? _modelFamily(String name) {
   final normalized = name.toLowerCase().replaceAll('_', '-');
+  if (normalized.contains('kanaria')) {
+    return 'kanaria';
+  }
+  if (normalized.contains('haas')) {
+    if (normalized.contains('dialogue')) {
+      return 'haas-ja-v1.0-dialogue';
+    }
+    if (RegExp(r'v?1[.-]?5(?:[^0-9]|$)').hasMatch(normalized)) {
+      return 'haas-ja-v1.5';
+    }
+    if (RegExp(r'v?1[.-]?0(?:[^0-9]|$)').hasMatch(normalized)) {
+      return 'haas-ja-v1.0-dialogue';
+    }
+    return 'haas-ja-v1.5';
+  }
   if (!normalized.endsWith('.gguf') ||
       normalized.contains('aligner') ||
       normalized.contains('alignment') ||
@@ -49,6 +72,14 @@ String? _modelFamily(String name) {
     if (family == 'qwen3') {
       return RegExp(r'1[._-]7b').hasMatch(lower) ? 0 : 1;
     }
+    if (family == 'kanaria') {
+      return lower.contains('q8') || lower.contains('int8') ? 0 : 1;
+    }
+    if (family == 'haas-ja-v1.0-dialogue' || family == 'haas-ja-v1.5') {
+      if (lower.contains('int8') || lower.contains('tuned')) return 0;
+      if (lower.contains('int4')) return 1;
+      return 2;
+    }
     // Prefer the Q8/F16 variants verified by Subtitle Edit for native timing.
     if (RegExp(r'q8[_-]0').hasMatch(lower)) return 0;
     if (lower.contains('f16') || lower.contains('f32')) return 1;
@@ -60,12 +91,14 @@ String? _modelFamily(String name) {
     return order != 0 ? order : a.toLowerCase().compareTo(b.toLowerCase());
   });
   final model = candidates.first;
-  return (
-    model: model,
-    backend: family == 'moss'
-        ? 'moss-diarize'
-        : RegExp(r'1[._-]7b', caseSensitive: false).hasMatch(model)
+  final backend = switch (family) {
+    'kanaria' => 'kanaria',
+    'haas-ja-v1.0-dialogue' => 'haas-ja-v1.0-dialogue',
+    'haas-ja-v1.5' => 'haas-ja-v1.5',
+    'moss' => 'moss-diarize',
+    _ => RegExp(r'1[._-]7b', caseSensitive: false).hasMatch(model)
         ? 'qwen3-1.7b'
         : 'qwen3',
-  );
+  };
+  return (model: model, backend: backend);
 }

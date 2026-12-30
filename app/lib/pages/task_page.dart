@@ -373,39 +373,48 @@ class _TaskPageState extends State<TaskPage> {
         style: _textActionStyle,
       ),
       children: [
-        DropTarget(
-          onDragDone: _dropFiles,
-          child: Material(
-            color: p.surface2,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: p.line),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: _pickFiles,
-              child: Container(
-                width: double.infinity,
-                constraints: const BoxConstraints(minHeight: 92),
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: [
-                    Icon(Icons.file_upload_outlined, color: p.accent, size: 24),
-                    const SizedBox(height: 6),
-                    Text(
-                      scanning
-                          ? context.l10n.dropFilesScanning
-                          : app.files.isEmpty
-                          ? context.l10n.dropFilesHint
-                          : context.l10n.selectedFiles(app.files.length),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: p.muted, fontSize: 13),
-                    ),
-                  ],
+        Builder(
+          builder: (context) {
+            final card = Material(
+              color: p.surface2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: p.line),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _pickFiles,
+                child: Container(
+                  width: double.infinity,
+                  constraints: const BoxConstraints(minHeight: 92),
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.file_upload_outlined,
+                        color: p.accent,
+                        size: 24,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        scanning
+                            ? context.l10n.dropFilesScanning
+                            : app.files.isEmpty
+                            ? context.l10n.dropFilesHint
+                            : context.l10n.selectedFiles(app.files.length),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: p.muted, fontSize: 13),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+            if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+              return DropTarget(onDragDone: _dropFiles, child: card);
+            }
+            return card;
+          },
         ),
         if (app.files.isNotEmpty) ...[
           const SizedBox(height: 10),

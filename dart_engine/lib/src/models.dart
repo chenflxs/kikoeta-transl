@@ -169,9 +169,18 @@ class AsrSettings {
     this.gpuBackend = 'auto',
     this.flashAttn = true,
     this.enableVad = true,
-    this.vadMaxSpeechDurationS = 12.0,
-    this.vadMinSilenceDurationMs = 300,
+    this.vadMaxSpeechDurationS = 30.0,
+    this.vadMinSilenceDurationMs = 500,
+    this.vadMinSpeechDurationMs = 200,
     this.vadSpeechPadMs = 200,
+    this.realAudioPadPreMs = -1,
+    this.realAudioPadPostMs = -1,
+    this.edgePadMs = -1,
+    this.edgeFadeMs = -1,
+    this.peakNormalize = -1.0,
+    this.decodingMethod = 'greedy_search',
+    this.maxActivePaths = 4,
+    this.blankPenalty = 0.0,
     this.maxNewTokens = 512,
     this.maxNewTokensDefaultVersion = 2,
     this.frequencyPenalty = 0.0,
@@ -181,7 +190,7 @@ class AsrSettings {
     this.splitOnPunct = true,
     this.vadModel = 'silero',
     this.vadModelPath = '',
-    this.vadThreshold = 0.45,
+    this.vadThreshold = 0.30,
     this.forceAligner = false,
   });
 
@@ -224,7 +233,16 @@ class AsrSettings {
   final bool enableVad;
   final double vadMaxSpeechDurationS;
   final int vadMinSilenceDurationMs;
+  final int vadMinSpeechDurationMs;
   final int vadSpeechPadMs;
+  final int realAudioPadPreMs;
+  final int realAudioPadPostMs;
+  final int edgePadMs;
+  final int edgeFadeMs;
+  final double peakNormalize;
+  final String decodingMethod;
+  final int maxActivePaths;
+  final double blankPenalty;
   final int maxNewTokens;
   final int maxNewTokensDefaultVersion;
   final double frequencyPenalty;
@@ -247,6 +265,15 @@ class AsrSettings {
     bool? splitOnPunct,
     double? vadMaxSpeechDurationS,
     int? vadMinSilenceDurationMs,
+    int? vadMinSpeechDurationMs,
+    int? realAudioPadPreMs,
+    int? realAudioPadPostMs,
+    int? edgePadMs,
+    int? edgeFadeMs,
+    double? peakNormalize,
+    String? decodingMethod,
+    int? maxActivePaths,
+    double? blankPenalty,
     double? vadThreshold,
     int? chunkSeconds,
   }) => AsrSettings(
@@ -290,7 +317,17 @@ class AsrSettings {
     vadMaxSpeechDurationS: vadMaxSpeechDurationS ?? this.vadMaxSpeechDurationS,
     vadMinSilenceDurationMs:
         vadMinSilenceDurationMs ?? this.vadMinSilenceDurationMs,
+    vadMinSpeechDurationMs:
+        vadMinSpeechDurationMs ?? this.vadMinSpeechDurationMs,
     vadSpeechPadMs: vadSpeechPadMs,
+    realAudioPadPreMs: realAudioPadPreMs ?? this.realAudioPadPreMs,
+    realAudioPadPostMs: realAudioPadPostMs ?? this.realAudioPadPostMs,
+    edgePadMs: edgePadMs ?? this.edgePadMs,
+    edgeFadeMs: edgeFadeMs ?? this.edgeFadeMs,
+    peakNormalize: peakNormalize ?? this.peakNormalize,
+    decodingMethod: decodingMethod ?? this.decodingMethod,
+    maxActivePaths: maxActivePaths ?? this.maxActivePaths,
+    blankPenalty: blankPenalty ?? this.blankPenalty,
     maxNewTokens: maxNewTokens,
     maxNewTokensDefaultVersion: maxNewTokensDefaultVersion,
     frequencyPenalty: frequencyPenalty,
@@ -344,7 +381,16 @@ class AsrSettings {
     'enable_vad': enableVad,
     'vad_max_speech_duration_s': vadMaxSpeechDurationS,
     'vad_min_silence_duration_ms': vadMinSilenceDurationMs,
+    'vad_min_speech_duration_ms': vadMinSpeechDurationMs,
     'vad_speech_pad_ms': vadSpeechPadMs,
+    'real_audio_pad_pre_ms': realAudioPadPreMs,
+    'real_audio_pad_post_ms': realAudioPadPostMs,
+    'edge_pad_ms': edgePadMs,
+    'edge_fade_ms': edgeFadeMs,
+    'peak_normalize': peakNormalize,
+    'decoding_method': decodingMethod,
+    'max_active_paths': maxActivePaths,
+    'blank_penalty': blankPenalty,
     'max_new_tokens': maxNewTokens,
     'max_new_tokens_default_version': maxNewTokensDefaultVersion,
     'frequency_penalty': frequencyPenalty,
@@ -415,9 +461,18 @@ class AsrSettings {
       gpuBackend: _asStringOr(asr['gpu_backend'], 'auto'),
       flashAttn: _asBool(asr['flash_attn'], true),
       enableVad: _asBool(asr['enable_vad'], true),
-      vadMaxSpeechDurationS: _asDouble(asr['vad_max_speech_duration_s'], 12.0),
-      vadMinSilenceDurationMs: _asInt(asr['vad_min_silence_duration_ms'], 300),
+      vadMaxSpeechDurationS: _asDouble(asr['vad_max_speech_duration_s'], 30.0),
+      vadMinSilenceDurationMs: _asInt(asr['vad_min_silence_duration_ms'], 500),
+      vadMinSpeechDurationMs: _asInt(asr['vad_min_speech_duration_ms'], 200),
       vadSpeechPadMs: _asInt(asr['vad_speech_pad_ms'], 200),
+      realAudioPadPreMs: _asInt(asr['real_audio_pad_pre_ms'], -1),
+      realAudioPadPostMs: _asInt(asr['real_audio_pad_post_ms'], -1),
+      edgePadMs: _asInt(asr['edge_pad_ms'], -1),
+      edgeFadeMs: _asInt(asr['edge_fade_ms'], -1),
+      peakNormalize: _asDouble(asr['peak_normalize'], -1.0),
+      decodingMethod: _asStringOr(asr['decoding_method'], 'greedy_search'),
+      maxActivePaths: _asInt(asr['max_active_paths'], 4),
+      blankPenalty: _asDouble(asr['blank_penalty'], 0.0),
       maxNewTokens: maxNewTokens,
       maxNewTokensDefaultVersion: 2,
       frequencyPenalty: _asDouble(asr['frequency_penalty'], 0.0),
@@ -430,7 +485,7 @@ class AsrSettings {
       splitOnPunct: _asBool(asr['split_on_punct'], true),
       vadModel: rawVadModel.isNotEmpty ? rawVadModel : 'silero',
       vadModelPath: _asString(asr['vad_model_path']),
-      vadThreshold: _asDouble(asr['vad_threshold'], 0.45),
+      vadThreshold: _asDouble(asr['vad_threshold'], 0.30),
       forceAligner: _asBool(asr['force_aligner'], false),
     );
   }

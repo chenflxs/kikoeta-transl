@@ -113,6 +113,9 @@ class SherpaOnnxRuntime implements SherpaRuntime {
     required List<Float32List> segments,
     required int sampleRate,
     required int numThreads,
+    String decodingMethod = 'greedy_search',
+    int maxActivePaths = 4,
+    double blankPenalty = 0.0,
     CancellationToken? cancel,
     void Function(int done, int total)? onProgress,
   }) async {
@@ -194,6 +197,9 @@ class SherpaOnnxRuntime implements SherpaRuntime {
           'featureDim': model.featureDim,
           'sampleRate': sampleRate,
           'numThreads': threads,
+          'decodingMethod': decodingMethod,
+          'maxActivePaths': maxActivePaths,
+          'blankPenalty': blankPenalty,
           'segments': segments,
         },
         onExit: receivePort.sendPort,
@@ -240,6 +246,9 @@ Future<void> _transcribeWorker(Map<String, Object> args) async {
           provider: 'cpu',
           modelType: args['modelType']! as String,
         ),
+        decodingMethod: args['decodingMethod']! as String,
+        maxActivePaths: args['maxActivePaths']! as int,
+        blankPenalty: args['blankPenalty']! as double,
       ),
     );
 

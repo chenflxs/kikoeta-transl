@@ -32,6 +32,9 @@ class SherpaModelSpec {
     required this.needsEdgePadding,
     this.edgePadMs = 320,
     this.edgeFadeMs = 10,
+    this.realAudioPadPreMs = 0,
+    this.realAudioPadPostMs = 0,
+    this.peakNormalize = 0.0,
   });
 
   final String id;
@@ -46,6 +49,9 @@ class SherpaModelSpec {
   final bool needsEdgePadding;
   final int edgePadMs;
   final int edgeFadeMs;
+  final int realAudioPadPreMs;
+  final int realAudioPadPostMs;
+  final double peakNormalize;
 
   String get backendName => switch (kind) {
     SherpaModelKind.kanaria => 'kanaria',
@@ -66,6 +72,9 @@ class SherpaModelSpec {
     'model_type': modelType,
     'feature_dim': featureDim,
     'needs_edge_padding': needsEdgePadding,
+    'real_audio_pad_pre_ms': realAudioPadPreMs,
+    'real_audio_pad_post_ms': realAudioPadPostMs,
+    'peak_normalize': peakNormalize,
   };
 }
 
@@ -107,6 +116,9 @@ abstract interface class SherpaRuntime {
     required List<Float32List> segments,
     required int sampleRate,
     required int numThreads,
+    String decodingMethod = 'greedy_search',
+    int maxActivePaths = 4,
+    double blankPenalty = 0.0,
     CancellationToken? cancel,
     void Function(int done, int total)? onProgress,
   });
@@ -193,9 +205,14 @@ SherpaModelSpec? inspectSherpaModelDir(
     decoderPath: decoderPath,
     joinerPath: joinerPath,
     tokensPath: tokensPath,
-    modelType: isHaas ? 'nemo_transducer' : '',
+    modelType: isHaas
+        ? 'nemo_transducer'
+        : (isKanaria ? 'transducer' : ''),
     featureDim: isHaas ? 128 : 80,
     needsEdgePadding: isKanaria,
+    realAudioPadPreMs: isKanaria ? 200 : (isHaas ? 250 : 0),
+    realAudioPadPostMs: (isKanaria || isHaas) ? 150 : 0,
+    peakNormalize: isKanaria ? 0.95 : 0.0,
   );
 }
 
@@ -346,17 +363,66 @@ class SherpaAsrStage {
       throw StateError('音频为空，无法识别');
     }
 
+    // Optional range slicing (offset_t / duration in ms).
+    final offsetSamples = settings.asr.offsetT > 0
+        ? (settings.asr.offsetT * audio.sampleRate / 1000.0)
+              .round()
+              .clamp(0, audio.samples.length)
+              .toInt()
+        : 0;
+    final endSamples = settings.asr.duration > 0
+        ? (offsetSamples +
+                  (settings.asr.duration * audio.sampleRate / 1000.0).round())
+              .clamp(offsetSamples, audio.samples.length)
+              .toInt()
+        : audio.samples.length;
+    final activeSamples =
+        (offsetSamples == 0 && endSamples == audio.samples.length)
+        ? audio.samples
+        : Float32List.sublistView(audio.samples, offsetSamples, endSamples);
+    if (activeSamples.isEmpty) {
+      return const [];
+    }
+    final offsetSeconds = offsetSamples / audio.sampleRate;
+
+    // Resolve user overrides (>= 0) falling back to SherpaModelSpec defaults.
+    final prePadMs = settings.asr.realAudioPadPreMs >= 0
+        ? settings.asr.realAudioPadPreMs
+        : spec.realAudioPadPreMs;
+    final postPadMs = settings.asr.realAudioPadPostMs >= 0
+        ? settings.asr.realAudioPadPostMs
+        : spec.realAudioPadPostMs;
+    final edgePadMs = settings.asr.edgePadMs >= 0
+        ? settings.asr.edgePadMs
+        : (spec.needsEdgePadding ? spec.edgePadMs : 0);
+    final edgeFadeMs = settings.asr.edgeFadeMs >= 0
+        ? settings.asr.edgeFadeMs
+        : (spec.needsEdgePadding ? spec.edgeFadeMs : 0);
+    final peakNorm = settings.asr.peakNormalize >= 0
+        ? settings.asr.peakNormalize.clamp(0.0, 1.0).toDouble()
+        : spec.peakNormalize;
+    final minSpeechSec = math.max(
+      0.05,
+      settings.asr.vadMinSpeechDurationMs / 1000.0,
+    );
+    final decodingMethod =
+        settings.asr.decodingMethod == 'modified_beam_search'
+        ? 'modified_beam_search'
+        : 'greedy_search';
+    final maxActivePaths = settings.asr.maxActivePaths.clamp(1, 16);
+    final blankPenalty = settings.asr.blankPenalty.clamp(-10.0, 10.0);
+
     List<AudioChunk> rawChunks;
     if (settings.asr.enableVad && vadPath.isNotEmpty) {
       _log(emit, fileLabel, 'Silero VAD 切分语音段...');
       final vadSegments = await runtime.detectSpeech(
-        samples: audio.samples,
+        samples: activeSamples,
         sampleRate: audio.sampleRate,
         vadModelPath: vadPath,
         threshold: settings.asr.vadThreshold.clamp(0.05, 0.95),
         minSilenceDuration:
             math.max(0.1, settings.asr.vadMinSilenceDurationMs / 1000.0),
-        minSpeechDuration: 0.2,
+        minSpeechDuration: minSpeechSec,
         maxSpeechDuration: maxSegSeconds,
         numThreads: math.min(2, numThreads),
         cancel: cancel,
@@ -366,6 +432,15 @@ class SherpaAsrStage {
           if (seg.samples.isNotEmpty)
             AudioChunk(startSample: seg.startSample, samples: seg.samples),
       ];
+      if (rawChunks.isNotEmpty && (prePadMs > 0 || postPadMs > 0)) {
+        rawChunks = expandVadChunks(
+          activeSamples,
+          rawChunks,
+          sampleRate: audio.sampleRate,
+          prePadMs: prePadMs,
+          postPadMs: postPadMs,
+        );
+      }
     } else {
       if (spec.needsEdgePadding) {
         _log(
@@ -375,7 +450,7 @@ class SherpaAsrStage {
         );
       }
       rawChunks = splitQuietPoints(
-        audio.samples,
+        activeSamples,
         sampleRate: audio.sampleRate,
         maxSeconds: maxSegSeconds,
       );
@@ -401,31 +476,47 @@ class SherpaAsrStage {
       return const [];
     }
 
-    final padSeconds = spec.needsEdgePadding ? spec.edgePadMs / 1000.0 : 0.0;
+    final padSeconds = edgePadMs > 0 ? edgePadMs / 1000.0 : 0.0;
     final prepared = <Float32List>[
       for (final chunk in chunks)
-        spec.needsEdgePadding
-            ? padAndFadeSamples(
-                chunk.samples,
-                sampleRate: audio.sampleRate,
-                padMs: spec.edgePadMs,
-                fadeMs: spec.edgeFadeMs,
-              )
-            : chunk.samples,
+        () {
+          var seg = chunk.samples;
+          if (peakNorm > 0) {
+            seg = peakNormalizeSamples(seg, targetPeak: peakNorm);
+          }
+          if (edgePadMs > 0) {
+            seg = padAndFadeSamples(
+              seg,
+              sampleRate: audio.sampleRate,
+              padMs: edgePadMs,
+              fadeMs: edgeFadeMs,
+            );
+          }
+          return seg;
+        }(),
     ];
 
     throwIfCancelled(cancel);
+    final preNotes = <String>[
+      if (prePadMs > 0 || postPadMs > 0) '实音外扩 $prePadMs/$postPadMs ms',
+      if (peakNorm > 0) '峰值归一化 ${peakNorm.toStringAsFixed(2)}',
+      if (edgePadMs > 0) '首尾 $edgePadMs ms 补白与 $edgeFadeMs ms 淡入淡出',
+      '解码 $decodingMethod',
+    ];
     _log(
       emit,
       fileLabel,
       '开始本地 ASR 推理：共 ${chunks.length} 个语音段'
-      '${spec.needsEdgePadding ? '（已执行首尾 ${spec.edgePadMs} ms 补白与 ${spec.edgeFadeMs} ms 淡入淡出）' : ''}',
+      '${preNotes.isNotEmpty ? '（${preNotes.join('，')}）' : ''}',
     );
     final results = await runtime.transcribeSegments(
       model: spec,
       segments: prepared,
       sampleRate: audio.sampleRate,
       numThreads: numThreads,
+      decodingMethod: decodingMethod,
+      maxActivePaths: maxActivePaths,
+      blankPenalty: blankPenalty,
       cancel: cancel,
       onProgress: (done, total) {
         if (done == total || done % 5 == 0) {
@@ -440,7 +531,7 @@ class SherpaAsrStage {
     for (var i = 0; i < count; i++) {
       final chunk = chunks[i];
       final res = results[i];
-      final segStart = chunk.startSample / audio.sampleRate;
+      final segStart = offsetSeconds + chunk.startSample / audio.sampleRate;
       final segEnd = segStart + chunk.samples.length / audio.sampleRate;
       if (settings.asr.splitOnPunct &&
           res.tokens.isNotEmpty &&
@@ -461,7 +552,50 @@ class SherpaAsrStage {
         }
       }
     }
-    return cues;
+
+    var postCues = cues;
+    if (settings.asr.noPunctuation) {
+      final stripped = <Cue>[];
+      final punctRe = RegExp(r'[。！？!?、，,]');
+      for (final cue in postCues) {
+        final cleaned = cue.message.replaceAll(punctRe, '').trim();
+        if (cleaned.isNotEmpty) {
+          stripped.add(cue.copyWith(message: cleaned, srcMessage: cleaned));
+        }
+      }
+      postCues = stripped;
+    }
+
+    final maxLen = settings.asr.maxLen;
+    if (maxLen > 0) {
+      final splitCues = <Cue>[];
+      for (final cue in postCues) {
+        final runes = cue.message.runes.toList();
+        if (runes.length <= maxLen) {
+          splitCues.add(cue);
+          continue;
+        }
+        final totalLen = runes.length;
+        final dur = math.max(0.0, cue.end - cue.start);
+        for (var i = 0; i < totalLen; i += maxLen) {
+          final endIdx = math.min(i + maxLen, totalLen);
+          final text = String.fromCharCodes(runes.sublist(i, endIdx)).trim();
+          if (text.isEmpty) continue;
+          final partStart = cue.start + dur * (i / totalLen);
+          final partEnd = cue.start + dur * (endIdx / totalLen);
+          splitCues.add(
+            Cue(
+              start: partStart,
+              end: partEnd > partStart ? partEnd : partStart + 0.05,
+              message: text,
+            ),
+          );
+        }
+      }
+      postCues = splitCues;
+    }
+
+    return normalizeCueTimings(postCues);
   }
 
   void _log(EmitFn? emit, String? file, String message) {
@@ -532,4 +666,33 @@ List<Cue> splitResultByPunctuation({
 
 String _normalizePieceText(String raw) {
   return raw.replaceAll('\u2581', ' ').trim();
+}
+
+/// Ensure cue timestamps are strictly monotonic and non-overlapping.
+List<Cue> normalizeCueTimings(
+  List<Cue> cues, {
+  double minDurationS = 0.05,
+}) {
+  if (cues.isEmpty) return const [];
+  final ordered = List<Cue>.from(cues)
+    ..sort((a, b) {
+      final byStart = a.start.compareTo(b.start);
+      return byStart != 0 ? byStart : a.end.compareTo(b.end);
+    });
+  final result = <Cue>[];
+  for (final cue in ordered) {
+    var start = math.max(0.0, cue.start);
+    var end = math.max(start + minDurationS, cue.end);
+    if (result.isNotEmpty && start < result.last.end) {
+      final prev = result.last;
+      if (start > prev.start + minDurationS) {
+        result[result.length - 1] = prev.copyWith(end: start);
+      } else {
+        start = prev.end;
+        end = math.max(start + minDurationS, end);
+      }
+    }
+    result.add(cue.copyWith(start: start, end: end));
+  }
+  return result;
 }

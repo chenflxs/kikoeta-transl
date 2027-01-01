@@ -192,6 +192,75 @@ Float32List padAndFadeSamples(
   return out;
 }
 
+/// Expand VAD speech chunks using real surrounding audio without overlapping
+/// neighboring chunks (ported from `engine/kt/stages/asr_sherpa.py`).
+List<AudioChunk> expandVadChunks(
+  Float32List fullSamples,
+  List<AudioChunk> chunks, {
+  int sampleRate = 16000,
+  int prePadMs = 200,
+  int postPadMs = 150,
+}) {
+  final totalLen = fullSamples.length;
+  if (chunks.isEmpty || totalLen == 0) return const [];
+  final int preN = math.max(0, (sampleRate * prePadMs / 1000.0).round());
+  final int postN = math.max(0, (sampleRate * postPadMs / 1000.0).round());
+  final padded = <AudioChunk>[];
+  var prevEnd = 0;
+  final count = chunks.length;
+  for (var i = 0; i < count; i++) {
+    final chunk = chunks[i];
+    final safeSt = chunk.startSample.clamp(0, totalLen).toInt();
+    final safeEn = (chunk.startSample + chunk.samples.length)
+        .clamp(safeSt, totalLen)
+        .toInt();
+    if (safeEn <= safeSt) continue;
+    final int nextSt = i + 1 < count
+        ? math.max<int>(
+            safeEn,
+            chunks[i + 1].startSample.clamp(0, totalLen).toInt(),
+          )
+        : totalLen;
+    final int gapBefore = math.max<int>(0, safeSt - prevEnd);
+    final int gapAfter = math.max<int>(0, nextSt - safeEn);
+    // Never consume more than the gap after the previous padded end;
+    // leave at least half of the following gap for the next segment's onset.
+    final int newSt = safeSt - math.min<int>(preN, gapBefore);
+    final int newEn =
+        safeEn + math.min<int>(postN, i + 1 < count ? gapAfter ~/ 2 : gapAfter);
+    if (newEn > newSt) {
+      padded.add(
+        AudioChunk(
+          startSample: newSt,
+          samples: Float32List.sublistView(fullSamples, newSt, newEn),
+        ),
+      );
+      prevEnd = newEn;
+    }
+  }
+  return padded;
+}
+
+/// Peak-normalize audio samples to [targetPeak] (default `0.95` for Kanaria).
+Float32List peakNormalizeSamples(
+  Float32List samples, {
+  double targetPeak = 0.95,
+}) {
+  if (samples.isEmpty || targetPeak <= 0) return samples;
+  var maxAbs = 0.0;
+  for (var i = 0; i < samples.length; i++) {
+    final v = samples[i].abs();
+    if (v > maxAbs) maxAbs = v;
+  }
+  if (maxAbs <= 1e-6) return samples;
+  final gain = targetPeak / maxAbs;
+  final out = Float32List(samples.length);
+  for (var i = 0; i < samples.length; i++) {
+    out[i] = (samples[i] * gain).clamp(-1.0, 1.0);
+  }
+  return out;
+}
+
 /// A slice of audio with its original starting sample offset.
 class AudioChunk {
   const AudioChunk({required this.startSample, required this.samples});

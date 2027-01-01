@@ -12,6 +12,7 @@ import 'l10n/strings.dart';
 import 'app_state.dart';
 import 'l10n/app_language.dart';
 import 'l10n/generated/app_localizations.dart';
+import 'mobile/live/live_mobile_shell.dart';
 import 'pages/dict_page.dart';
 import 'pages/models_page.dart';
 import 'pages/model_params_page.dart';
@@ -20,6 +21,7 @@ import 'pages/params_page.dart';
 import 'pages/recent_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/task_page.dart';
+import 'services/local_control_channel.dart';
 import 'services/theme_reveal.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -32,6 +34,7 @@ final bool _isDesktop =
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  KtLocalControlChannel.instance.bind(appState);
   if (_isDesktop) {
     await windowManager.ensureInitialized();
     if (Platform.isWindows) {
@@ -185,7 +188,15 @@ class _KtAppState extends State<KtApp>
     if (boundary == null || boundary.size.isEmpty) return null;
     try {
       // 上限 2.0：再高只是徒增一次读回的内存与耗时
-      final ratio = math.min(MediaQuery.devicePixelRatioOf(context), 2.0);
+      final dpr =
+          WidgetsBinding
+              .instance
+              .platformDispatcher
+              .views
+              .firstOrNull
+              ?.devicePixelRatio ??
+          1.0;
+      final ratio = math.min(dpr, 2.0);
       return await boundary.toImage(pixelRatio: ratio);
     } catch (_) {
       return null;
@@ -210,11 +221,11 @@ class _KtAppState extends State<KtApp>
     _ => WidgetsBinding.instance.platformDispatcher.platformBrightness,
   };
 
-  /// 当前这一帧实际渲染的亮度（跟随系统时以 MaterialApp 读到的平台亮度为准）
+  /// 当前这一帧实际渲染的亮度（跟随系统时直接读平台亮度，避免在 build 外注册 InheritedWidget 依赖）
   Brightness get _renderedBrightness => switch (appState.themeNotifier.value) {
     'light' => Brightness.light,
     'dark' => Brightness.dark,
-    _ => MediaQuery.platformBrightnessOf(context),
+    _ => WidgetsBinding.instance.platformDispatcher.platformBrightness,
   };
 
   Future<void> _initTray() async {
@@ -417,7 +428,7 @@ class _KtAppState extends State<KtApp>
         // 主题切换交给圆形揭示动画，这里必须瞬时生效：否则被圆露出的区域
         // 会同步做颜色插值，圆的边界上会看到新旧混色
         themeAnimationDuration: Duration.zero,
-        home: const Shell(),
+        home: _isDesktop ? const Shell() : LiveMobileShell(app: appState),
       ),
     );
   }

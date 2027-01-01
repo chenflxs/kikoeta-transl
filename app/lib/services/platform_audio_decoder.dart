@@ -14,10 +14,15 @@ import 'package:path/path.dart' as p;
 ///   `kikoeta_transl/audio_decoder` [MethodChannel] (for MediaCodec /
 ///   AVAssetReader) and reports a clear error if not wired up yet.
 class PlatformAudioDecoder implements AudioDecoder {
-  PlatformAudioDecoder({this.repoRoot, this.ffmpegPath = ''});
+  PlatformAudioDecoder({
+    this.repoRoot,
+    this.ffmpegPath = '',
+    this.isDesktopOverride,
+  });
 
   final String? repoRoot;
   final String ffmpegPath;
+  final bool? isDesktopOverride;
 
   static const MethodChannel _channel = MethodChannel(
     'kikoeta_transl/audio_decoder',
@@ -38,7 +43,7 @@ class PlatformAudioDecoder implements AudioDecoder {
       return _wavDecoder.decodeTo16kMono(inputPath, cancel: cancel);
     }
 
-    if (isDesktop) {
+    if (isDesktopOverride ?? isDesktop) {
       final ffmpeg = resolveFfmpegPath(
         repoRoot: repoRoot,
         configuredPath: ffmpegPath,
@@ -54,7 +59,15 @@ class PlatformAudioDecoder implements AudioDecoder {
       );
       cancel?.throwIfCancelled();
       if (result is String && result.isNotEmpty) {
-        return await _wavDecoder.decodeTo16kMono(result, cancel: cancel);
+        try {
+          return await _wavDecoder.decodeTo16kMono(result, cancel: cancel);
+        } finally {
+          if (result != inputPath) {
+            try {
+              await File(result).delete();
+            } catch (_) {}
+          }
+        }
       }
       if (result is Map) {
         final rawSamples = result['samples'];

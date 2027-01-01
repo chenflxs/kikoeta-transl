@@ -35,6 +35,7 @@ flutter:
   uses-material-design: true
   assets:
     - windows/runner/resources/app_icon.ico
+    - assets/galtransl_dicts/
   fonts:
     - family: SarasaUI
       fonts:

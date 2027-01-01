@@ -1,31 +1,47 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:kt_engine/kt_engine.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../l10n/strings.dart';
 import 'engine.dart';
+import 'mobile_model_manager.dart';
 import 'platform_audio_decoder.dart';
 import 'sherpa_onnx_runtime.dart';
+
+const List<String> kBundledGalTranslDicts = [
+  '00通用字典_译前.txt',
+  '01H字典_矫正_译前.txt',
+  'GPT字典.txt',
+  '00通用字典_译后.txt',
+  '00通用字典_符号_译后.txt',
+];
 
 class DartEngineClient implements EngineClient {
   DartEngineClient({
     this.baseUrl = 'in-process://kt-dart-engine',
     SherpaRuntime? sherpaRuntime,
     AudioDecoder? audioDecoder,
+    MobileModelManager? modelManager,
   }) : _customSherpaRuntime = sherpaRuntime,
-       _customAudioDecoder = audioDecoder;
+       _customAudioDecoder = audioDecoder,
+       _modelManager = modelManager ?? MobileModelManager();
 
   @override
   String baseUrl;
   final SherpaRuntime? _customSherpaRuntime;
   final AudioDecoder? _customAudioDecoder;
+  final MobileModelManager _modelManager;
   KtDartEngine? _engine;
+  Future<bool>? _starting;
   String? _repoRootCache;
   @override
   String? startupError;
+
+  KtDartEngine? get rawEngine => _engine;
 
   Future<KtDartEngine> _requireEngine() async {
     final existing = _engine;
@@ -50,7 +66,16 @@ class DartEngineClient implements EngineClient {
   }
 
   @override
-  Future<bool> ensureStarted() async {
+  Future<bool> ensureStarted() {
+    if (_engine != null) return Future<bool>.value(true);
+    final inFlight = _starting;
+    if (inFlight != null) return inFlight;
+    final future = _doStart();
+    _starting = future;
+    return future.whenComplete(() => _starting = null);
+  }
+
+  Future<bool> _doStart() async {
     startupError = null;
     if (_engine != null) return true;
     try {
@@ -64,11 +89,28 @@ class DartEngineClient implements EngineClient {
         sherpaRuntime: _customSherpaRuntime ?? const SherpaOnnxRuntime(),
       );
       await engine.init();
+      await _ensureBundledDicts(engine.paths.dictsDirectory);
       _engine = engine;
       return true;
     } catch (error) {
       startupError = '$error';
       return false;
+    }
+  }
+
+  Future<void> _ensureBundledDicts(Directory dictsDir) async {
+    try {
+      await dictsDir.create(recursive: true);
+      for (final fileName in kBundledGalTranslDicts) {
+        final target = File(p.join(dictsDir.path, fileName));
+        if (target.existsSync()) continue;
+        final content = await rootBundle.loadString(
+          'assets/galtransl_dicts/$fileName',
+        );
+        await target.writeAsString(content);
+      }
+    } catch (_) {
+      // Ignore asset lookup errors in headless tests without Flutter asset bundle.
     }
   }
 
@@ -177,14 +219,8 @@ class DartEngineClient implements EngineClient {
 
   @override
   Future<Map<String, dynamic>> sherpaStatus() async {
-    final engine = _engine;
-    return {
-      'installed': true,
-      'version': 'built-in',
-      'dir': engine?.paths.modelsDir ?? '',
-      'vad_installed': false,
-      'model_count': 0,
-    };
+    final engine = await _requireEngine();
+    return _modelManager.sherpaStatus(engine.paths.modelsDirectory);
   }
 
   @override
@@ -202,13 +238,17 @@ class DartEngineClient implements EngineClient {
     bool includeVad = true,
     String flavor = 'auto',
   }) async {
-    throw StateError('移动端已内置 sherpa-onnx 运行时');
+    final engine = await _requireEngine();
+    return _modelManager.startDownload(
+      kSileroVadId,
+      engine.paths.modelsDirectory,
+      ensureVad: includeVad,
+    );
   }
 
   @override
-  Future<Map<String, dynamic>> cancelSherpaUpdate() async => const {
-    'phase': 'idle',
-  };
+  Future<Map<String, dynamic>> cancelSherpaUpdate() async =>
+      _modelManager.cancelDownload();
 
   @override
   Future<Map<String, dynamic>> crispAsrModelCatalog() async => const {
@@ -235,29 +275,75 @@ class DartEngineClient implements EngineClient {
   };
 
   @override
-  Future<Map<String, dynamic>> sherpaModelCatalog() async => const {
-    'sherpa_dir': '',
-    'vad_installed': false,
-    'models': <Map<String, dynamic>>[],
-  };
+  Future<Map<String, dynamic>> sherpaModelCatalog() async {
+    final engine = await _requireEngine();
+    return _modelManager.catalog(engine.paths.modelsDirectory);
+  }
 
   @override
-  Future<Map<String, dynamic>> sherpaModelDownloadStatus() async => const {
-    'phase': 'idle',
-  };
+  Future<Map<String, dynamic>> sherpaModelDownloadStatus() async =>
+      _modelManager.status();
 
   @override
   Future<Map<String, dynamic>> downloadSherpaModel(
     String modelId, {
     bool useMirror = false,
   }) async {
-    throw StateError('移动端暂未接入在线模型下载');
+    final engine = await _requireEngine();
+    return _modelManager.startDownload(
+      modelId,
+      engine.paths.modelsDirectory,
+      useMirror: useMirror,
+    );
   }
 
   @override
-  Future<Map<String, dynamic>> cancelSherpaModelDownload() async => const {
-    'phase': 'idle',
-  };
+  Future<Map<String, dynamic>> cancelSherpaModelDownload() async =>
+      _modelManager.cancelDownload();
+
+  Future<Map<String, dynamic>> importLocalSherpaModel(String dirPath) async {
+    final engine = await _requireEngine();
+    return _modelManager.importLocalDirectory(
+      dirPath,
+      engine.paths.modelsDirectory,
+    );
+  }
+
+  Future<void> deleteSherpaModel(String modelId) async {
+    final engine = await _requireEngine();
+    await _modelManager.deleteModel(modelId, engine.paths.modelsDirectory);
+  }
+
+  Future<int> decodedCacheBytes() async {
+    try {
+      final temp = await getTemporaryDirectory();
+      final dir = Directory(p.join(temp.path, 'kikoeta_decoded'));
+      if (!dir.existsSync()) return 0;
+      var total = 0;
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is File) total += entity.lengthSync();
+      }
+      return total;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<int> clearDecodedCache() async {
+    try {
+      final temp = await getTemporaryDirectory();
+      final dir = Directory(p.join(temp.path, 'kikoeta_decoded'));
+      if (!dir.existsSync()) return 0;
+      var freed = 0;
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is File) freed += entity.lengthSync();
+      }
+      await dir.delete(recursive: true);
+      return freed;
+    } catch (_) {
+      return 0;
+    }
+  }
 
   @override
   Future<Map<String, dynamic>> saveSettings(Map<String, dynamic> body) async {

@@ -341,7 +341,7 @@ class _ModelsPageState extends State<ModelsPage> {
 
   bool _isSherpaSelected() {
     final sherpaBackends = {
-      if (EngineClient.useDartEngine) ...['kanaria', 'haas-ja-v1.0-dialogue'],
+      if (EngineClient.useDartEngine) 'kanaria',
       'haas-ja-v1.5',
       'sherpa-onnx',
       'sherpa',

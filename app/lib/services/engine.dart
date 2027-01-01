@@ -14,7 +14,6 @@ const List<String> desktopFallbackAsrBackends = [
 
 const List<String> mobileFallbackAsrBackends = [
   'kanaria',
-  'haas-ja-v1.0-dialogue',
   'haas-ja-v1.5',
 ];
 

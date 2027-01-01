@@ -43,9 +43,14 @@ class _ParamsPageState extends State<ParamsPage> {
     'gpu_backend': 'auto',
   };
 
+  static final _kanariaPresetValues = <String, dynamic>{
+    ..._haasSharedPresetValues,
+    'vad_min_silence': '500',
+    'beam_size': 'greedy',
+  };
+
   static const _mobileBasePresets = {
     'kanaria',
-    'haas-ja-v1.0-dialogue',
     'haas-ja-v1.5',
   };
   static const _desktopBasePresets = {
@@ -63,9 +68,7 @@ class _ParamsPageState extends State<ParamsPage> {
       _selectedPreset,
       basePreset: _presets[_selectedPreset]?['base_preset'],
     );
-    return family == 'kanaria' ||
-        family == 'haas-ja-v1.0-dialogue' ||
-        family == 'haas-ja-v1.5';
+    return family == 'kanaria' || family == 'haas-ja-v1.5';
   }
 
   String _selectedPreset = _defaultPreset;
@@ -124,9 +127,12 @@ class _ParamsPageState extends State<ParamsPage> {
       asr['vad_max_speech_duration_s'],
       _isMobile ? '30' : '12',
     ),
-    'vad_min_silence': _text(asr['vad_min_silence_duration_ms'], '300'),
+    'vad_min_silence': _text(
+      asr['vad_min_silence_duration_ms'],
+      _isMobile ? '500' : '300',
+    ),
     'vad_model': _text(asr['vad_model'], _isMobile ? 'silero' : 'firered'),
-    'vad_threshold': _text(asr['vad_threshold'], '0.45'),
+    'vad_threshold': _text(asr['vad_threshold'], _isMobile ? '0.30' : '0.45'),
     'max_new_tokens': _text(asr['max_new_tokens'], '512'),
     'frequency_penalty': _text(asr['frequency_penalty'], '0.0'),
     'temperature': _text(asr['temperature'], '0.0'),
@@ -221,7 +227,9 @@ class _ParamsPageState extends State<ParamsPage> {
       final preset = {
         ...defaults,
         ...?_presets[sherpaName],
-        ..._haasSharedPresetValues,
+        ...(sherpaName == 'kanaria'
+            ? _kanariaPresetValues
+            : _haasSharedPresetValues),
         'base_preset': sherpaName,
       };
       preset['template'] = _generatedTemplate(preset);

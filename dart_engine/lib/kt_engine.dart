@@ -9,6 +9,7 @@ export 'src/job_checkpoint.dart';
 export 'src/jobs.dart';
 export 'src/kikoeta_cache.dart';
 export 'src/lls_sync.dart';
+export 'src/local_api_server.dart';
 export 'src/models.dart';
 export 'src/paths.dart';
 export 'src/pipeline.dart';

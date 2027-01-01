@@ -8,6 +8,76 @@ import '../l10n/strings.dart';
 import '../services/engine.dart';
 import '../widgets.dart';
 
+bool _hasDiscreteGpu(Map<String, dynamic> release) {
+  final env = release['environment'];
+  if (env is! Map) return true;
+  if (env['has_discrete_gpu'] is bool) return env['has_discrete_gpu'] as bool;
+  if (env['has_nvidia'] == true || ((env['cuda'] as num?) ?? 0) > 0) {
+    return true;
+  }
+  final gpus = env['gpus'];
+  if (gpus is! List) return false;
+  final arcRe = RegExp(r'\barc(?:\(tm\))?\s+[ab]\d');
+  for (final raw in gpus) {
+    final name = '$raw'.toLowerCase();
+    if (name.isEmpty) continue;
+    if (const [
+      'microsoft basic',
+      'vmware',
+      'virtual',
+      'parsec',
+      'citrix',
+      'remote',
+      'iddsample',
+    ].any(name.contains)) {
+      continue;
+    }
+    if (const [
+      'nvidia',
+      'geforce',
+      'quadro',
+      'tesla',
+      'rtx ',
+      'gtx ',
+      'radeon rx',
+      'radeon pro',
+      'radeon vii',
+      'radeon r9',
+      'radeon r7',
+      'radeon r5',
+      'firepro',
+      'instinct',
+    ].any(name.contains)) {
+      return true;
+    }
+    if (arcRe.hasMatch(name)) return true;
+  }
+  return false;
+}
+
+Future<bool> _confirmNoDiscreteGpu(BuildContext context) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('当前机器未检测到独立显卡'),
+      content: const Text(
+        '目前机器无独显，更适合使用 sherpa-onnx（纯 CPU 推理更快且体积更小）。\n\n是否仍要继续下载 CrispASR？',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(ctx.l10n.cancel),
+        ),
+        FilledButton.tonal(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('继续下载 CrispASR'),
+        ),
+      ],
+    ),
+  );
+  return result == true;
+}
+
 class CrispAsrUpdateRow extends StatefulWidget {
   final AppState app;
   final Future<void> Function() prepare;
@@ -63,6 +133,11 @@ class _CrispAsrUpdateRowState extends State<CrispAsrUpdateRow> {
         _local = Map<String, dynamic>.from(release['local'] as Map);
         _checking = false;
       });
+      var noDgpuConfirmed = false;
+      if (quick && Platform.isWindows && !_hasDiscreteGpu(release)) {
+        noDgpuConfirmed = await _confirmNoDiscreteGpu(context);
+        if (!noDgpuConfirmed || !mounted) return;
+      }
       final installed = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -70,6 +145,7 @@ class _CrispAsrUpdateRowState extends State<CrispAsrUpdateRow> {
           engine: widget.app.engine,
           release: release,
           quick: quick,
+          noDgpuConfirmed: noDgpuConfirmed,
         ),
       );
       if (installed == true) {
@@ -144,10 +220,12 @@ class _ReleaseDialog extends StatefulWidget {
   final EngineClient engine;
   final Map<String, dynamic> release;
   final bool quick;
+  final bool noDgpuConfirmed;
   const _ReleaseDialog({
     required this.engine,
     required this.release,
     required this.quick,
+    this.noDgpuConfirmed = false,
   });
 
   @override
@@ -162,6 +240,7 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
   bool _polling = false;
   bool _starting = false;
   bool _cancelling = false;
+  late bool _noDgpuConfirmed;
   String? _error;
 
   bool get _busy =>
@@ -175,6 +254,7 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
   @override
   void initState() {
     super.initState();
+    _noDgpuConfirmed = widget.noDgpuConfirmed;
     _assets = [
       for (final item in widget.release['assets'] as List)
         Map<String, dynamic>.from(item as Map),
@@ -257,6 +337,13 @@ class _ReleaseDialogState extends State<_ReleaseDialog> {
 
   Future<void> _install() async {
     if (_selected == null || _busy) return;
+    if (!_noDgpuConfirmed &&
+        Platform.isWindows &&
+        !_hasDiscreteGpu(widget.release)) {
+      final confirmed = await _confirmNoDiscreteGpu(context);
+      if (!confirmed || !mounted) return;
+      _noDgpuConfirmed = true;
+    }
     setState(() {
       _starting = true;
       _error = null;

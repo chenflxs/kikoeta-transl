@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../app_state.dart';
-import '../services/engine.dart' show fallbackAsrBackends;
+import '../services/engine.dart' show EngineClient, fallbackAsrBackends;
 import '../settings_draft.dart';
 import '../widgets.dart';
+import '../widgets/tool_updates.dart';
 
 class ModelsPage extends StatefulWidget {
   final AppState app;
@@ -57,7 +58,7 @@ class _ModelsPageState extends State<ModelsPage> {
     asrModel = TextEditingController(text: '${asr['model'] ?? ''}');
     asrAligner = TextEditingController(text: '${asr['aligner'] ?? ''}');
     asrBackend = TextEditingController(
-      text: '${asr['backend'] ?? 'kanaria'}',
+      text: '${asr['backend'] ?? (EngineClient.useDartEngine ? 'kanaria' : 'qwen3-1.7b')}',
     );
     asrLang = TextEditingController(
       text: '${s['source_lang'] ?? asr['language'] ?? 'ja'}',
@@ -99,7 +100,7 @@ class _ModelsPageState extends State<ModelsPage> {
     final loaded = <String, dynamic>{
       'asrModel': '${asr['model'] ?? ''}',
       'asrAligner': '${asr['aligner'] ?? ''}',
-      'asrBackend': '${asr['backend'] ?? 'kanaria'}',
+      'asrBackend': '${asr['backend'] ?? (EngineClient.useDartEngine ? 'kanaria' : 'qwen3-1.7b')}',
       'asrLang': '${s['source_lang'] ?? asr['language'] ?? 'ja'}',
       'llamaModel': '${s['llama_model'] ?? ''}',
       'llamaCtxSize': '${s['llama_ctx_size'] ?? ''}',
@@ -338,6 +339,62 @@ class _ModelsPageState extends State<ModelsPage> {
     }
   }
 
+  bool _isSherpaSelected() {
+    final sherpaBackends = {
+      if (EngineClient.useDartEngine) ...['kanaria', 'haas-ja-v1.0-dialogue'],
+      'haas-ja-v1.5',
+      'sherpa-onnx',
+      'sherpa',
+    };
+    final backend = asrBackend.text.trim().toLowerCase();
+    if (sherpaBackends.contains(backend)) return true;
+    final model = asrModel.text.trim();
+    if (model.isEmpty) return false;
+    final sherpaIds = _ids(_asr['sherpa_models']);
+    return sherpaIds.contains(model);
+  }
+
+  bool _isCrispAsrHaasSelected() {
+    final backend = asrBackend.text.trim().toLowerCase();
+    return const {'haas', 'haas-ja', 'haas-asr'}.contains(backend);
+  }
+
+  String _sherpaStatusText() {
+    final modelCount = _ids(_asr['sherpa_models']).length;
+    final vadPath = '${_asr['sherpa_vad_model'] ?? ''}'.trim();
+    final vadLabel = vadPath.isNotEmpty ? 'Silero VAD 已就绪' : 'Silero VAD 未检测到';
+    final available = _asr['sherpa_available'];
+    return [
+      if (available == true)
+        '运行时已就绪'
+      else if (available == false)
+        '未安装 sherpa-onnx（pip install sherpa-onnx）',
+      '$modelCount 个模型',
+      vadLabel,
+    ].join(' · ');
+  }
+
+  Future<void> _openSherpaDirectory() async {
+    await _openModelDirectory('${_asr['sherpa_dir'] ?? ''}', 'sherpa-onnx');
+  }
+
+  Future<void> _downloadHaasModel() async {
+    final result = await showAsrModelDownloadDialog(context, widget.app);
+    if (!mounted || result == null) return;
+    final model = result['model'] ?? '';
+    final backend = result['backend'] ?? '';
+    final role = result['role'] ?? 'asr';
+    setState(() {
+      if (role == 'aligner') {
+        if (model.isNotEmpty) asrAligner.text = model;
+      } else {
+        if (model.isNotEmpty) asrModel.text = model;
+        if (backend.isNotEmpty) asrBackend.text = backend;
+      }
+    });
+    _toast('已下载并填入 $model');
+  }
+
   Future<void> _openAsrDirectory() async {
     await _openModelDirectory('${_asr['dir'] ?? ''}', 'ASR');
   }
@@ -443,6 +500,29 @@ class _ModelsPageState extends State<ModelsPage> {
     }
   }
 
+  static const _desktopAsrBackendOptions = [
+    'qwen3-1.7b',
+    'haas',
+    'haas-ja-v1.5',
+    'whisper',
+  ];
+
+  static const _desktopAsrBackendLabels = {
+    'qwen3-1.7b': 'qwen3-1.7b · CrispASR Qwen3',
+    'haas': 'haas · CrispASR Haas-ja (GGUF)',
+    'haas-ja-v1.5': 'haas-ja-v1.5 · sherpa-onnx Haas-ja',
+    'whisper': 'whisper · CrispASR Whisper',
+  };
+
+  static const _asrSourceLangOptions = ['ja', 'zh', 'en', 'auto'];
+
+  static const _defaultSourceLangLabels = {
+    'ja': 'ja · 日本語',
+    'zh': 'zh · 中文',
+    'en': 'en · English',
+    'auto': 'auto · 自动检测',
+  };
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -451,11 +531,17 @@ class _ModelsPageState extends State<ModelsPage> {
         final asrModels = _ids(_asr['models']);
         final asrAligners = _ids(_asr['aligners']);
         final backends = _ids(_asr['backends']);
+        final asrBackendOptions = EngineClient.useDartEngine
+            ? (backends.isEmpty ? fallbackAsrBackends : backends)
+            : _desktopAsrBackendOptions;
         final llamaModels = _ids(_llama['models']);
         final llamaLabels = _labels(_llama['models']);
-        final sourceLangs = _ids(widget.app.tools['source_langs']);
         final targetLangs = _ids(widget.app.tools['target_langs']);
         final translators = _ids(widget.app.tools['translators']);
+        final sourceLangLabels = {
+          ..._defaultSourceLangLabels,
+          ..._labels(widget.app.tools['source_langs'], catalog: true),
+        };
         return KtPage(
           title: context.l10n.models,
           footer: Align(
@@ -475,30 +561,48 @@ class _ModelsPageState extends State<ModelsPage> {
                   label: context.l10n.modelFile,
                   hint: context.l10n.asrModelHint,
                   options: asrModels,
+                  onChanged: (_) => setState(() {}),
                 ),
-                KtComboField(
-                  controller: asrAligner,
-                  label: 'Aligner',
-                  hint: 'forced-aligner gguf',
-                  options: asrAligners,
-                ),
+                if (!_isSherpaSelected() && !_isCrispAsrHaasSelected())
+                  KtComboField(
+                    controller: asrAligner,
+                    label: 'Aligner',
+                    hint: 'forced-aligner gguf',
+                    options: asrAligners,
+                  )
+                else if (_isSherpaSelected())
+                  KtRow(
+                    icon: Icons.check_circle_outline,
+                    title: 'sherpa-onnx',
+                    sub: _sherpaStatusText(),
+                    trailing: Text(
+                      _asr['sherpa_available'] == false ? '需安装' : 'ONNX',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _asr['sherpa_available'] == false
+                            ? Colors.orange
+                            : paletteOf(context).accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    showDivider: true,
+                  ),
                 KtComboField(
                   controller: asrBackend,
                   label: 'backend',
-                  hint: 'kanaria',
-                  options: backends.isEmpty ? fallbackAsrBackends : backends,
+                  hint: EngineClient.useDartEngine ? 'kanaria' : 'qwen3-1.7b',
+                  options: asrBackendOptions,
+                  labels: EngineClient.useDartEngine
+                      ? null
+                      : _desktopAsrBackendLabels,
+                  onChanged: (_) => setState(() {}),
                 ),
                 KtComboField(
                   controller: asrLang,
                   label: context.l10n.sourceLanguage,
                   hint: 'ja',
-                  options: sourceLangs.isEmpty
-                      ? const ['ja', 'en', 'zh', 'ko', 'ru', 'fr', 'auto']
-                      : sourceLangs,
-                  labels: _labels(
-                    widget.app.tools['source_langs'],
-                    catalog: true,
-                  ),
+                  options: _asrSourceLangOptions,
+                  labels: sourceLangLabels,
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -530,6 +634,18 @@ class _ModelsPageState extends State<ModelsPage> {
                           icon: const Icon(Icons.folder_open, size: 16),
                           label: Text(context.l10n.openModelPath),
                         ),
+                        if ('${_asr['sherpa_dir'] ?? ''}'.trim().isNotEmpty)
+                          TextButton.icon(
+                            onPressed: _openSherpaDirectory,
+                            icon: const Icon(Icons.folder_open, size: 16),
+                            label: const Text('打开 sherpa-onnx 目录'),
+                          ),
+                        if (!EngineClient.useDartEngine)
+                          TextButton.icon(
+                            onPressed: _downloadHaasModel,
+                            icon: const Icon(Icons.download_outlined, size: 16),
+                            label: const Text('快速下载模型'),
+                          ),
                       ],
                     ),
                   ),

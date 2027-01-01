@@ -22,7 +22,14 @@ from kt.kikoeta_cache import cached_file, list_cached_results
 from kt.lls_sync import sync_cached_lyric
 from kt.cleanup import cleanup_intermediates
 from kt.download import download_http_file
+from kt.crispasr_model_update import CrispAsrModelDownloader
 from kt.crispasr_update import CrispAsrUpdater, local_status as crispasr_status
+from kt.ffmpeg_update import FfmpegUpdater, local_status as ffmpeg_status
+from kt.sherpa_update import (
+    SherpaModelDownloader,
+    SherpaUpdater,
+    local_status as sherpa_status,
+)
 from kt.models import (
     AppSettings,
     JobRequest,
@@ -61,6 +68,10 @@ from kt.paths import WORK_DIR
 ensure_dependencies()
 MANAGER = JobManager()
 CRISPASR_UPDATER = CrispAsrUpdater(MANAGER.tool_update_guard)
+CRISPASR_MODEL_DOWNLOADER = CrispAsrModelDownloader(MANAGER.tool_update_guard)
+FFMPEG_UPDATER = FfmpegUpdater(MANAGER.tool_update_guard)
+SHERPA_UPDATER = SherpaUpdater(MANAGER.tool_update_guard)
+SHERPA_MODEL_DOWNLOADER = SherpaModelDownloader(MANAGER.tool_update_guard)
 HOST = "127.0.0.1"
 PORT = 18765
 PUBLIC_PORT = 2370
@@ -138,6 +149,62 @@ class Handler(BaseHTTPRequestHandler):
                     payload = CRISPASR_UPDATER.status()
                 else:
                     payload = crispasr_status(load_settings())
+                self._json(payload)
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/crispasr/models", "/api/crispasr/models/download"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "CrispASR model management is only available from localhost")
+                return
+            try:
+                if path.endswith("/download"):
+                    payload = CRISPASR_MODEL_DOWNLOADER.status()
+                else:
+                    payload = CRISPASR_MODEL_DOWNLOADER.catalog(load_settings())
+                self._json(payload)
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/ffmpeg", "/api/ffmpeg/releases", "/api/ffmpeg/update"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "FFmpeg management is only available from localhost")
+                return
+            try:
+                if path.endswith("/releases"):
+                    payload = FFMPEG_UPDATER.releases(load_settings())
+                elif path.endswith("/update"):
+                    payload = FFMPEG_UPDATER.status()
+                else:
+                    payload = ffmpeg_status(load_settings())
+                self._json(payload)
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/sherpa", "/api/sherpa/releases", "/api/sherpa/update"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "sherpa-onnx management is only available from localhost")
+                return
+            try:
+                if path.endswith("/releases"):
+                    payload = SHERPA_UPDATER.releases(load_settings())
+                elif path.endswith("/update"):
+                    payload = SHERPA_UPDATER.status()
+                else:
+                    payload = sherpa_status(load_settings())
+                self._json(payload)
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/sherpa/models", "/api/sherpa/models/download"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "sherpa-onnx model management is only available from localhost")
+                return
+            try:
+                if path.endswith("/download"):
+                    payload = SHERPA_MODEL_DOWNLOADER.status()
+                else:
+                    payload = SHERPA_MODEL_DOWNLOADER.catalog(load_settings())
                 self._json(payload)
             except Exception as exc:
                 self._error(400, str(exc))
@@ -259,6 +326,102 @@ class Handler(BaseHTTPRequestHandler):
                     with MANAGER.tool_update_guard():
                         pass
                     payload = CRISPASR_UPDATER.start(load_settings(), int(body["asset_id"]))
+                self._json(payload)
+            except RuntimeError as exc:
+                self._error(409, str(exc))
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/ffmpeg/update", "/api/ffmpeg/cancel"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "FFmpeg management is only available from localhost")
+                return
+            try:
+                if path.endswith("/cancel"):
+                    payload = FFMPEG_UPDATER.cancel()
+                else:
+                    body = self._read_json()
+                    if body is None:
+                        return
+                    with MANAGER.tool_update_guard():
+                        pass
+                    raw_id = body.get("asset_id")
+                    payload = FFMPEG_UPDATER.start(
+                        load_settings(),
+                        int(raw_id) if raw_id is not None else None,
+                    )
+                self._json(payload)
+            except RuntimeError as exc:
+                self._error(409, str(exc))
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/sherpa/update", "/api/sherpa/cancel"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "sherpa-onnx management is only available from localhost")
+                return
+            try:
+                if path.endswith("/cancel"):
+                    payload = SHERPA_UPDATER.cancel()
+                else:
+                    body = self._read_json()
+                    if body is None:
+                        return
+                    with MANAGER.tool_update_guard():
+                        pass
+                    payload = SHERPA_UPDATER.start(
+                        load_settings(),
+                        include_vad=bool(body.get("include_vad", True)),
+                        flavor=str(body.get("flavor") or "auto"),
+                    )
+                self._json(payload)
+            except RuntimeError as exc:
+                self._error(409, str(exc))
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/crispasr/models/download", "/api/crispasr/models/cancel"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "CrispASR model management is only available from localhost")
+                return
+            try:
+                if path.endswith("/cancel"):
+                    payload = CRISPASR_MODEL_DOWNLOADER.cancel()
+                else:
+                    body = self._read_json()
+                    if body is None:
+                        return
+                    with MANAGER.tool_update_guard():
+                        pass
+                    payload = CRISPASR_MODEL_DOWNLOADER.start(
+                        load_settings(),
+                        str(body.get("model_id") or ""),
+                        use_mirror=bool(body.get("use_mirror", False)),
+                    )
+                self._json(payload)
+            except RuntimeError as exc:
+                self._error(409, str(exc))
+            except Exception as exc:
+                self._error(400, str(exc))
+            return
+        if path in {"/api/sherpa/models/download", "/api/sherpa/models/cancel"}:
+            if self.client_address[0] not in {"127.0.0.1", "::1"}:
+                self._error(403, "sherpa-onnx model management is only available from localhost")
+                return
+            try:
+                if path.endswith("/cancel"):
+                    payload = SHERPA_MODEL_DOWNLOADER.cancel()
+                else:
+                    body = self._read_json()
+                    if body is None:
+                        return
+                    with MANAGER.tool_update_guard():
+                        pass
+                    payload = SHERPA_MODEL_DOWNLOADER.start(
+                        load_settings(),
+                        str(body.get("model_id") or ""),
+                        use_mirror=bool(body.get("use_mirror", False)),
+                    )
                 self._json(payload)
             except RuntimeError as exc:
                 self._error(409, str(exc))

@@ -2,6 +2,7 @@ const _presetFamilies = [
   'kanaria',
   'haas-ja-v1.0-dialogue',
   'haas-ja-v1.5',
+  'haas',
   'qwen3',
   'moss',
 ];
@@ -22,6 +23,9 @@ String? _modelFamily(String name) {
     return 'kanaria';
   }
   if (normalized.contains('haas')) {
+    if (normalized.endsWith('.gguf')) {
+      return 'haas';
+    }
     if (normalized.contains('dialogue')) {
       return 'haas-ja-v1.0-dialogue';
     }
@@ -80,6 +84,11 @@ String? _modelFamily(String name) {
       if (lower.contains('int4')) return 1;
       return 2;
     }
+    if (family == 'haas') {
+      if (RegExp(r'q8[_-]0').hasMatch(lower)) return 0;
+      if (lower.contains('f16') || lower.contains('f32')) return 1;
+      return 2;
+    }
     // Prefer the Q8/F16 variants verified by Subtitle Edit for native timing.
     if (RegExp(r'q8[_-]0').hasMatch(lower)) return 0;
     if (lower.contains('f16') || lower.contains('f32')) return 1;
@@ -95,6 +104,7 @@ String? _modelFamily(String name) {
     'kanaria' => 'kanaria',
     'haas-ja-v1.0-dialogue' => 'haas-ja-v1.0-dialogue',
     'haas-ja-v1.5' => 'haas-ja-v1.5',
+    'haas' => 'haas',
     'moss' => 'moss-diarize',
     _ => RegExp(r'1[._-]7b', caseSensitive: false).hasMatch(model)
         ? 'qwen3-1.7b'

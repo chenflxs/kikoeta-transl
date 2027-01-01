@@ -21,6 +21,27 @@ def _output(args: list[str]) -> str:
         return ""
 
 
+def has_discrete_gpu(gpus: list[str], *, has_nvidia: bool = False) -> bool:
+    """Return True if a discrete GPU appears to be present."""
+    if has_nvidia:
+        return True
+    virtual_tokens = ("microsoft basic", "vmware", "virtual", "parsec", "citrix", "remote", "iddsample")
+    discrete_tokens = (
+        "nvidia", "geforce", "quadro", "tesla", "rtx ", "gtx ",
+        "radeon rx", "radeon pro", "radeon vii", "radeon r9", "radeon r7", "radeon r5",
+        "firepro", "instinct",
+    )
+    for raw in gpus:
+        name = str(raw or "").lower()
+        if not name or any(v in name for v in virtual_tokens):
+            continue
+        if any(d in name for d in discrete_tokens):
+            return True
+        if re.search(r"\barc(?:\(tm\))?\s+[ab]\d", name):
+            return True
+    return False
+
+
 @lru_cache(maxsize=1)
 def environment() -> dict:
     system = {"Windows": "windows", "Darwin": "macos", "Linux": "linux"}.get(platform.system(), "")
@@ -69,7 +90,9 @@ def environment() -> dict:
     has_nvidia = any("nvidia" in str(gpu).lower() for gpu in gpus)
     cuda = re.search(r"CUDA(?: UMD)? Version:\s*(\d+\.\d+)", _output(["nvidia-smi"])) if has_nvidia else None
     rocm = _output(["hipconfig", "--version"]) if system == "linux" else ""
-    return {"system": system, "arch": arch, "gpus": list(dict.fromkeys(gpus)), "has_nvidia": has_nvidia,
+    unique_gpus = list(dict.fromkeys(gpus))
+    return {"system": system, "arch": arch, "gpus": unique_gpus, "has_nvidia": has_nvidia,
+            "has_discrete_gpu": has_discrete_gpu(unique_gpus, has_nvidia=has_nvidia),
             "avx2": "avx2" in flags or "avx2.0" in flags,
             "avx512": "avx512f" in flags,
             "cuda": float(cuda[1]) if cuda else 0,

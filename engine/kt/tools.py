@@ -30,6 +30,8 @@ FALLBACK_ASR_BACKENDS = [
     "voxtral4b",
     "granite",
     "moss-diarize",
+    "haas",
+    "haas-ja-v1.5",
 ]
 
 SOURCE_LANGS = [
@@ -114,26 +116,47 @@ def list_llama_models(settings: AppSettings) -> dict[str, object]:
 def list_crispasr_models(
     settings: AppSettings, *, probe_backends: bool = False
 ) -> dict[str, object]:
+    from .stages.asr_sherpa import (
+        SHERPA_BACKENDS,
+        resolve_sherpa_dir,
+        scan_sherpa_models,
+        sherpa_available,
+    )
+
     folder = resolve_crispasr_dir(settings)
+    sherpa_folder = resolve_sherpa_dir(settings)
+    sherpa_scan = scan_sherpa_models(sherpa_folder)
+    sherpa_model_ids = [spec.id for spec in sherpa_scan.models]
     exe_name = "crispasr.exe" if os.name == "nt" else "crispasr"
     if not folder.is_dir():
         return {
             "dir": str(folder),
-            "models": [],
+            "models": list(dict.fromkeys(sherpa_model_ids)),
             "aligners": [],
             "executable": "",
-            "backends": list(FALLBACK_ASR_BACKENDS),
+            "backends": list(dict.fromkeys([*FALLBACK_ASR_BACKENDS, *SHERPA_BACKENDS])),
+            "sherpa_dir": str(sherpa_folder),
+            "sherpa_models": [spec.to_dict() for spec in sherpa_scan.models],
+            "sherpa_vad_model": sherpa_scan.vad_model_path,
+            "sherpa_available": sherpa_available(),
         }
     names = [path.name for path in folder.glob("*.gguf")]
     models = sorted(name for name in names if "aligner" not in name.lower() and "alignment" not in name.lower())
     aligners = sorted(name for name in names if "aligner" in name.lower() or "alignment" in name.lower())
     exe = folder / exe_name
+    base_backends = (
+        list_crispasr_backends(settings) if probe_backends else list(FALLBACK_ASR_BACKENDS)
+    )
     return {
         "dir": str(folder.resolve()),
-        "models": models,
+        "models": list(dict.fromkeys([*models, *sherpa_model_ids])),
         "aligners": aligners,
         "executable": str(exe.resolve()) if exe.is_file() else "",
-        "backends": list_crispasr_backends(settings) if probe_backends else list(FALLBACK_ASR_BACKENDS),
+        "backends": list(dict.fromkeys([*base_backends, *SHERPA_BACKENDS])),
+        "sherpa_dir": str(sherpa_folder),
+        "sherpa_models": [spec.to_dict() for spec in sherpa_scan.models],
+        "sherpa_vad_model": sherpa_scan.vad_model_path,
+        "sherpa_available": sherpa_available(),
     }
 
 

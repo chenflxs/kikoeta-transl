@@ -323,6 +323,7 @@ class AppSettings:
     ffmpeg_path: str = ""
     ffprobe_path: str = ""
     crispasr_dir: str = ""
+    sherpa_onnx_dir: str = ""
     llama_dir: str = ""
     llama_model: str = ""
     proxy: str = ""
@@ -369,6 +370,7 @@ class AppSettings:
             ffmpeg_path=str(raw.get("ffmpeg_path") or ""),
             ffprobe_path=str(raw.get("ffprobe_path") or ""),
             crispasr_dir=str(raw.get("crispasr_dir") or ""),
+            sherpa_onnx_dir=str(raw.get("sherpa_onnx_dir") or ""),
             llama_dir=str(raw.get("llama_dir") or ""),
             llama_model=str(raw.get("llama_model") or ""),
             llama_ctx_size=_optional_llama_int(raw.get("llama_ctx_size")),

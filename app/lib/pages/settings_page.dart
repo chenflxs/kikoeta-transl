@@ -14,6 +14,7 @@ import '../services/theme_reveal.dart';
 import '../settings_draft.dart';
 import '../widgets.dart';
 import '../widgets/crispasr_update.dart';
+import '../widgets/tool_updates.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppState app;
@@ -27,6 +28,7 @@ class _SettingsPageState extends State<SettingsPage> {
   static const _repositoryUrl = 'https://github.com/chenflxs/kikoeta-transl';
   late final TextEditingController ffmpeg;
   late final TextEditingController crispasr;
+  late final TextEditingController sherpaOnnx;
   late final TextEditingController proxy;
   late final TextEditingController remoteUsername;
   late final TextEditingController remotePassword;
@@ -43,6 +45,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final s = widget.app.settings;
     ffmpeg = TextEditingController(text: '${s['ffmpeg_path'] ?? ''}');
     crispasr = TextEditingController(text: '${s['crispasr_dir'] ?? ''}');
+    sherpaOnnx = TextEditingController(text: '${s['sherpa_onnx_dir'] ?? ''}');
     proxy = TextEditingController(text: '${s['proxy'] ?? ''}');
     remoteUsername = TextEditingController(
       text: '${s['remote_username'] ?? 'admin'}',
@@ -63,6 +66,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Map<String, dynamic> _draftValues() => {
     'ffmpeg_path': ffmpeg.text,
     'crispasr_dir': crispasr.text,
+    'sherpa_onnx_dir': sherpaOnnx.text,
     'proxy': proxy.text,
     'remote_username': remoteUsername.text,
     'remote_password': remotePassword.text,
@@ -78,6 +82,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final merged = mergeLoadedSettingsDraft(_savedDraft, _draftValues(), {
       'ffmpeg_path': '${settings['ffmpeg_path'] ?? ''}',
       'crispasr_dir': '${settings['crispasr_dir'] ?? ''}',
+      'sherpa_onnx_dir': '${settings['sherpa_onnx_dir'] ?? ''}',
       'proxy': '${settings['proxy'] ?? ''}',
       'remote_username': '${settings['remote_username'] ?? 'admin'}',
       'remote_password': '${settings['remote_password'] ?? 'kikoeta'}',
@@ -85,6 +90,7 @@ class _SettingsPageState extends State<SettingsPage> {
     });
     ffmpeg.text = merged.values['ffmpeg_path'] as String;
     crispasr.text = merged.values['crispasr_dir'] as String;
+    sherpaOnnx.text = merged.values['sherpa_onnx_dir'] as String;
     proxy.text = merged.values['proxy'] as String;
     remoteUsername.text = merged.values['remote_username'] as String;
     remotePassword.text = merged.values['remote_password'] as String;
@@ -98,6 +104,7 @@ class _SettingsPageState extends State<SettingsPage> {
     widget.app.removeListener(_syncSettings);
     ffmpeg.dispose();
     crispasr.dispose();
+    sherpaOnnx.dispose();
     proxy.dispose();
     remoteUsername.dispose();
     remotePassword.dispose();
@@ -107,6 +114,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<String> _persistPaths() async {
     final ffmpegPath = ffmpeg.text.trim();
     final crispasrPath = crispasr.text.trim();
+    final sherpaOnnxPath = sherpaOnnx.text.trim();
     final proxyUrl = proxy.text.trim();
     final selectedTheme = themeMode;
     final allowRemote = remoteAccess;
@@ -115,6 +123,7 @@ class _SettingsPageState extends State<SettingsPage> {
     await widget.app.updateSettings((next) {
       next['ffmpeg_path'] = ffmpegPath;
       next['crispasr_dir'] = crispasrPath;
+      next['sherpa_onnx_dir'] = sherpaOnnxPath;
       next['proxy'] = proxyUrl;
       next['theme'] = selectedTheme;
       next['remote_access'] = allowRemote;
@@ -227,18 +236,6 @@ class _SettingsPageState extends State<SettingsPage> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(appL10n.remoteCredentialsReset)));
-  }
-
-  Future<void> _refreshTools() async {
-    if (!_validRemoteCredentials()) return;
-    await _save(auto: true);
-    await widget.app.refreshTools();
-    if (mounted) {
-      setState(() {});
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(appL10n.toolsRefreshed)));
-    }
   }
 
   bool _checkingUpdate = false;
@@ -380,7 +377,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tools = widget.app.tools;
     final p = paletteOf(context);
     return KtPage(
       title: context.l10n.settings,
@@ -400,20 +396,20 @@ class _SettingsPageState extends State<SettingsPage> {
           title: context.l10n.tools,
           icon: Icons.handyman_outlined,
           children: [
-            KtRow(
-              icon: Icons.movie_outlined,
-              title: 'ffmpeg',
-              sub:
-                  '${(tools['ffmpeg'] as String?)?.isNotEmpty == true ? tools['ffmpeg'] : (tools['ffmpeg_error'] ?? context.l10n.notDetected)}',
-              trailing: TextButton(
-                onPressed: _refreshTools,
-                child: Text(context.l10n.refresh),
-              ),
+            FfmpegUpdateRow(
+              app: widget.app,
+              prepare: () => _save(auto: true),
               showDivider: true,
             ),
             CrispAsrUpdateRow(
               app: widget.app,
               prepare: () => _save(auto: true),
+            ),
+            Divider(height: 1, color: p.line),
+            SherpaUpdateRow(
+              app: widget.app,
+              prepare: () => _save(auto: true),
+              showDivider: false,
             ),
           ],
         ),
@@ -427,6 +423,11 @@ class _SettingsPageState extends State<SettingsPage> {
               label: context.l10n.crispAsrDirectory,
             ),
             KtField(
+              controller: sherpaOnnx,
+              label: 'sherpa-onnx 目录',
+              hint: 'bin/sherpa-onnx',
+            ),
+            KtField(
               controller: proxy,
               label: context.l10n.httpProxy,
               hint: 'http://127.0.0.1:7890',
@@ -435,12 +436,25 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.only(top: 4),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () async {
-                    final dir = await FilePicker.platform.getDirectoryPath();
-                    if (dir != null) setState(() => crispasr.text = dir);
-                  },
-                  child: Text(context.l10n.chooseCrispAsrDirectory),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    TextButton(
+                      onPressed: () async {
+                        final dir = await FilePicker.platform.getDirectoryPath();
+                        if (dir != null) setState(() => crispasr.text = dir);
+                      },
+                      child: Text(context.l10n.chooseCrispAsrDirectory),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final dir = await FilePicker.platform.getDirectoryPath();
+                        if (dir != null) setState(() => sherpaOnnx.text = dir);
+                      },
+                      child: const Text('选择 sherpa-onnx 目录'),
+                    ),
+                  ],
                 ),
               ),
             ),

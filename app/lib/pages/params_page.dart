@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../asr_preset_models.dart';
 import '../l10n/strings.dart';
+import '../services/engine.dart';
 import '../settings_draft.dart';
 import '../widgets.dart';
 import '../widgets/asr_preset_name_dialog.dart';
@@ -27,15 +28,48 @@ class _ParamsPageState extends State<ParamsPage> {
   bool _busy = false;
   bool _presetsNeedSave = false;
   Future<void>? _pendingAction;
-  String _selectedPreset = 'kanaria';
-  final Map<String, Map<String, dynamic>> _presets = {};
-  static const _basePresets = {
+  static bool get _isMobile => EngineClient.useDartEngine;
+  static const _haasSharedPresetValues = <String, dynamic>{
+    'enable_vad': true,
+    'force_aligner': false,
+    'split_on_punct': true,
+    'vad_model': 'silero',
+    'vad_threshold': '0.30',
+    'vad_max_speech': '30',
+    'vad_min_silence': '300',
+    'chunk_seconds': '30',
+    'threads': '4',
+    'no_gpu': false,
+    'gpu_backend': 'auto',
+  };
+
+  static const _mobileBasePresets = {
     'kanaria',
     'haas-ja-v1.0-dialogue',
     'haas-ja-v1.5',
+  };
+  static const _desktopBasePresets = {
     'qwen3',
     'moss',
+    'haas',
+    'haas-ja-v1.5',
   };
+  static Set<String> get _basePresets =>
+      _isMobile ? _mobileBasePresets : _desktopBasePresets;
+  static String get _defaultPreset => _isMobile ? 'kanaria' : 'qwen3';
+
+  bool get _isSherpaPreset {
+    final family = asrPresetFamily(
+      _selectedPreset,
+      basePreset: _presets[_selectedPreset]?['base_preset'],
+    );
+    return family == 'kanaria' ||
+        family == 'haas-ja-v1.0-dialogue' ||
+        family == 'haas-ja-v1.5';
+  }
+
+  String _selectedPreset = _defaultPreset;
+  final Map<String, Map<String, dynamic>> _presets = {};
   late String _savedDraft;
   late final VoidCallback _unregisterPageSaver;
 
@@ -86,9 +120,12 @@ class _ParamsPageState extends State<ParamsPage> {
     'sensitivity': _text(asr['sensitivity'], 'balanced'),
     'seed': _text(asr['seed'], '0'),
     'temperature_inc': _text(asr['temperature_inc'], '0.2'),
-    'vad_max_speech': _text(asr['vad_max_speech_duration_s'], '30'),
+    'vad_max_speech': _text(
+      asr['vad_max_speech_duration_s'],
+      _isMobile ? '30' : '12',
+    ),
     'vad_min_silence': _text(asr['vad_min_silence_duration_ms'], '300'),
-    'vad_model': _text(asr['vad_model'], 'silero'),
+    'vad_model': _text(asr['vad_model'], _isMobile ? 'silero' : 'firered'),
     'vad_threshold': _text(asr['vad_threshold'], '0.45'),
     'max_new_tokens': _text(asr['max_new_tokens'], '512'),
     'frequency_penalty': _text(asr['frequency_penalty'], '0.0'),
@@ -105,7 +142,9 @@ class _ParamsPageState extends State<ParamsPage> {
   void _loadFlags(Map asr) {
     enableVad = asr['enable_vad'] != false;
     splitOnPunct = asr['split_on_punct'] != false;
-    forceAligner = asr['force_aligner'] == true;
+    forceAligner = _isMobile
+        ? asr['force_aligner'] == true
+        : asr['force_aligner'] != false;
     splitOnWord = asr['split_on_word'] == true;
     noFallback = asr['no_fallback'] == true;
     noPunctuation = asr['no_punctuation'] == true;
@@ -133,7 +172,9 @@ class _ParamsPageState extends State<ParamsPage> {
       'template': '${asr['extra_args'] ?? ''}'.trim(),
       'enable_vad': asr['enable_vad'] != false,
       'split_on_punct': asr['split_on_punct'] != false,
-      'force_aligner': asr['force_aligner'] == true,
+      'force_aligner': _isMobile
+          ? asr['force_aligner'] == true
+          : asr['force_aligner'] != false,
       'split_on_word': asr['split_on_word'] == true,
       'no_fallback': asr['no_fallback'] == true,
       'no_punctuation': asr['no_punctuation'] == true,
@@ -171,56 +212,69 @@ class _ParamsPageState extends State<ParamsPage> {
     }
     // Capture existing parameters once so upgrading does not discard tuning.
     _presetsNeedSave = !_basePresets.every(_presets.containsKey);
-    _presets.putIfAbsent('qwen3', () => Map.of(current));
-    for (final sherpaName in const [
-      'kanaria',
-      'haas-ja-v1.0-dialogue',
-      'haas-ja-v1.5',
-    ]) {
+    final sherpaPresetNames = _isMobile
+        ? _mobileBasePresets
+        : const {'haas-ja-v1.5'};
+    for (final sherpaName in sherpaPresetNames) {
+      // Currently both Haas-ja presets share the same baseline values;
+      // per-model overrides can be added here once tuned separately.
       final preset = {
         ...defaults,
         ...?_presets[sherpaName],
+        ..._haasSharedPresetValues,
+        'base_preset': sherpaName,
+      };
+      preset['template'] = _generatedTemplate(preset);
+      _presetsNeedSave |=
+          jsonEncode(_presets[sherpaName]) != jsonEncode(preset);
+      _presets[sherpaName] = preset;
+    }
+    if (!_isMobile) {
+      _presets.putIfAbsent('qwen3', () => Map.of(current));
+      // Refresh the built-in preset on upgrade; named custom presets retain tuning.
+      // CrispASR 0.8.35 moss-diarize uses greedy decoding without frequency penalty.
+      final moss = {
+        ...?_presets['moss'] ?? _presets['qwen3'],
+        'enable_vad': true,
+        'force_aligner': false,
+        'vad_model': 'firered',
+        'vad_threshold': '0.65',
+        'vad_max_speech': '30',
+        'vad_min_silence': '300',
+        'max_new_tokens': '512',
+        'frequency_penalty': '0.0',
+        'temperature': '0.0',
+        'beam_size': 'greedy',
+        'base_preset': 'moss',
+      };
+      moss['template'] = _generatedTemplate(moss);
+      _presetsNeedSave |= jsonEncode(_presets['moss']) != jsonEncode(moss);
+      _presets['moss'] = moss;
+      final haas = {
+        ...defaults,
+        ...?_presets['haas'],
         'enable_vad': true,
         'force_aligner': false,
         'split_on_punct': true,
         'vad_model': 'silero',
-        'vad_threshold': '0.45',
+        'vad_threshold': '0.30',
         'vad_max_speech': '30',
         'vad_min_silence': '300',
         'chunk_seconds': '30',
-        'threads': '4',
-        'base_preset': sherpaName,
+        'gpu_backend': 'auto',
+        'base_preset': 'haas',
       };
-      preset['template'] = _generatedTemplate(preset);
-      _presetsNeedSave |= jsonEncode(_presets[sherpaName]) != jsonEncode(preset);
-      _presets[sherpaName] = preset;
+      haas['template'] = _generatedTemplate(haas);
+      _presetsNeedSave |= jsonEncode(_presets['haas']) != jsonEncode(haas);
+      _presets['haas'] = haas;
     }
-    // Refresh the built-in preset on upgrade; named custom presets retain tuning.
-    // CrispASR 0.8.35 moss-diarize uses greedy decoding without frequency penalty.
-    final moss = {
-      ...?_presets['moss'] ?? _presets['qwen3'],
-      'enable_vad': true,
-      'force_aligner': false,
-      'vad_model': 'firered',
-      'vad_threshold': '0.65',
-      'vad_max_speech': '30',
-      'vad_min_silence': '300',
-      'max_new_tokens': '512',
-      'frequency_penalty': '0.0',
-      'temperature': '0.0',
-      'beam_size': 'greedy',
-      'base_preset': 'moss',
-    };
-    moss['template'] = _generatedTemplate(moss);
-    _presetsNeedSave |= jsonEncode(_presets['moss']) != jsonEncode(moss);
-    _presets['moss'] = moss;
     for (final name in _basePresets) {
       _presets[name]!['base_preset'] = name;
     }
     final selected = settings['asr_preset'];
     _selectedPreset = selected is String && _presets.containsKey(selected)
         ? selected
-        : 'kanaria';
+        : _defaultPreset;
     return _basePresets.contains(_selectedPreset) && _selectedPreset != 'qwen3'
         ? Map.of(_presets[_selectedPreset]!)
         : current;
@@ -721,6 +775,13 @@ class _ParamsPageState extends State<ParamsPage> {
         KtSection(
           title: context.l10n.presets,
           icon: Icons.tune,
+          action: _isSherpaPreset
+              ? TextButton.icon(
+                  onPressed: _restore,
+                  icon: const Icon(Icons.restart_alt, size: 16),
+                  label: Text(context.l10n.restorePreset),
+                )
+              : null,
           children: [
             KtSelectField<String>(
               label: context.l10n.asrPreset,
@@ -744,6 +805,83 @@ class _ParamsPageState extends State<ParamsPage> {
               ),
           ],
         ),
+        if (_isSherpaPreset) ...[
+          KtSection(
+            title: context.l10n.vadAndPunctuation,
+            icon: Icons.multitrack_audio,
+            children: [
+              _parameterGrid([
+                KtSwitchRow(
+                  icon: Icons.graphic_eq_outlined,
+                  title: 'VAD',
+                  sub: 'Silero VAD',
+                  value: enableVad,
+                  onChanged: (v) => _boolChanged('vad', v),
+                  showDivider: false,
+                ),
+                KtSwitchRow(
+                  icon: Icons.space_bar_outlined,
+                  title: context.l10n.splitOnPunctuation,
+                  sub: '。！？',
+                  value: splitOnPunct,
+                  onChanged: (v) => _boolChanged('punct', v),
+                  showDivider: false,
+                ),
+              ], maxColumns: 2),
+              _parameterGrid([
+                _field(
+                  'vad_max_speech',
+                  context.l10n.maxSpeechSeconds,
+                  hint: '30',
+                ),
+                _field(
+                  'vad_min_silence',
+                  context.l10n.minSilenceMs,
+                  hint: '300',
+                ),
+                _field(
+                  'vad_threshold',
+                  context.l10n.vadThreshold,
+                  hint: '0.30',
+                ),
+              ]),
+            ],
+          ),
+          KtSection(
+            title: context.l10n.device,
+            icon: Icons.memory_outlined,
+            children: [
+              if (!_isMobile)
+                _parameterGrid([
+                  KtSwitchRow(
+                    icon: Icons.memory_outlined,
+                    title: context.l10n.disableGpu,
+                    sub: '开启后强制使用 CPU',
+                    value: noGpu,
+                    onChanged: (v) => _boolChanged('gpu', v),
+                    showDivider: false,
+                  ),
+                  KtComboField(
+                    controller: field('gpu_backend'),
+                    label: context.l10n.gpuBackend,
+                    options: const ['auto', 'cuda', 'directml', 'cpu'],
+                  ),
+                ], maxColumns: 2),
+              _parameterGrid([
+                _field('threads', context.l10n.threads, hint: '4'),
+              ], maxColumns: 2),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _isMobile
+                      ? 'sherpa-onnx 移动端使用 CPU 推理（Silero VAD + 离线 Transducer），仅显示实际生效的参数。'
+                      : 'Windows 默认使用 CPU（无独显推荐）；有独显推荐使用 CrispASR 的 Haas-ja GGUF。',
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ),
+            ],
+          ),
+        ] else ...[
         KtSection(
           title: context.l10n.basicSegmentation,
           icon: Icons.graphic_eq,
@@ -990,6 +1128,7 @@ class _ParamsPageState extends State<ParamsPage> {
             ),
           ],
         ),
+        ],
       ],
     );
   }

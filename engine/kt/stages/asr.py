@@ -44,6 +44,13 @@ _MOSS_TIME_RE = re.compile(r"\[\d+(?:\.\d*)?\]")
 _MOSS_RAW_PREFIX_RE = re.compile(r"^\s*\[\d+(?:\.\d*)?\]\[S\d+\]", re.IGNORECASE)
 
 
+_HAAS_BACKENDS = frozenset({"haas", "haas-ja", "haas-asr"})
+
+
+def _is_haas_backend(backend: str | None) -> bool:
+    return str(backend or "").strip().lower() in _HAAS_BACKENDS
+
+
 def _is_moss_command(command: list[str]) -> bool:
     backend = ""
     for index, token in enumerate(command):
@@ -91,6 +98,17 @@ def transcribe_wav(
     context_hint: str = "",
 ) -> list[Cue]:
     raise_if_cancelled(stop_event)
+    from .asr_sherpa import is_sherpa_request, transcribe_wav_sherpa
+    if is_sherpa_request(settings):
+        return transcribe_wav_sherpa(
+            wav_path,
+            work_dir,
+            settings,
+            emit=emit,
+            file=file,
+            stop_event=stop_event,
+            context_hint=context_hint,
+        )
     info = list_crispasr_models(settings)
     executable = info["executable"]
     if not executable:
@@ -99,14 +117,17 @@ def transcribe_wav(
     aligner = settings.asr.aligner or (info["aligners"][0] if info["aligners"] else "")
     if not model:
         raise FileNotFoundError("未找到 ASR 模型（.gguf）")
-    if settings.asr.force_aligner and not aligner:
+    use_aligner = bool(settings.asr.force_aligner) and not _is_haas_backend(
+        settings.asr.backend
+    )
+    if use_aligner and not aligner:
         raise FileNotFoundError("未找到 ASR aligner 模型（.gguf）")
 
     folder = resolve_crispasr_dir(settings)
     model_path = _resolve_under(folder, model)
     aligner_path = (
         _resolve_under(folder, aligner)
-        if settings.asr.force_aligner and aligner
+        if use_aligner and aligner
         else None
     )
 
@@ -475,7 +496,7 @@ def build_asr_command(
             input_file=input_file,
             output_file=output_file,
         )
-        if not settings.asr.force_aligner:
+        if not settings.asr.force_aligner or _is_haas_backend(settings.asr.backend):
             command = _remove_aligner_options(command)
         return command
     return _command_from_settings(
@@ -503,7 +524,7 @@ def _command_from_settings(
         "--backend", asr.backend or "qwen3-1.7b",
         "--model", str(model_path),
     ]
-    if asr.force_aligner:
+    if asr.force_aligner and not _is_haas_backend(asr.backend):
         if aligner_path is None:
             raise FileNotFoundError("未找到 ASR aligner 模型（.gguf）")
         command.extend(["--aligner-model", str(aligner_path)])

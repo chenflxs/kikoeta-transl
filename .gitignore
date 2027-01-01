@@ -59,6 +59,8 @@ bin/crispasr/**
 !bin/crispasr/README.md
 bin/llama/**
 !bin/llama/README.md
+bin/sherpa-onnx/**
+!bin/sherpa-onnx/README.md
 
 # Build and packaging output
 releases/

@@ -28,24 +28,103 @@ class CorrectionDecision:
     assessed: bool = False
 
 
-def _decode_json_array(normalized: str, json_text: str, fence_present: bool) -> object:
+@dataclass
+class ParsedCorrection:
+    decisions: list[CorrectionDecision]
+    glossary: dict[str, str] = field(default_factory=dict)
+
+
+def _decode_json_payload(normalized: str, json_text: str, fence_present: bool) -> object:
     try:
         return json.loads(json_text)
     except json.JSONDecodeError as exc:
         if not fence_present:
-            start = normalized.find("[")
-            end = normalized.rfind("]")
-            if start != -1 and end > start:
+            obj_start, obj_end = normalized.find("{"), normalized.rfind("}")
+            arr_start, arr_end = normalized.find("["), normalized.rfind("]")
+            candidates: list[tuple[int, int]] = []
+            if obj_start != -1 and obj_end > obj_start:
+                candidates.append((obj_start, obj_end + 1))
+            if arr_start != -1 and arr_end > arr_start:
+                candidates.append((arr_start, arr_end + 1))
+            # Try whichever delimiter opens first so an object wrapping an array
+            # is decoded as a dict rather than just its inner "edits" list.
+            candidates.sort(key=lambda span: span[0])
+            for start, end in candidates:
                 try:
-                    return json.loads(normalized[start : end + 1])
+                    return json.loads(normalized[start:end])
                 except json.JSONDecodeError:
                     pass
         raise exc
 
 
-def parse_correction_response(
+def _parse_glossary(raw: object) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    glossary: dict[str, str] = {}
+    for key, value in raw.items():
+        if len(glossary) >= 64:
+            break
+        k = str(key or "").strip()
+        v = str(value or "").strip()
+        if k and v and k != v:
+            glossary[k] = v
+    return glossary
+
+
+def _parse_sparse_patch(
+    payload: dict,
+    source: list[Cue],
+    *,
+    start_index: int,
+) -> ParsedCorrection:
+    edits = payload.get("edits")
+    if not isinstance(edits, list):
+        raise RuntimeError("矫正模型返回的 JSON 对象缺少 edits 数组")
+    glossary = _parse_glossary(payload.get("glossary"))
+    decisions = [
+        CorrectionDecision(text=cue.message, needs_review=False, reason="", assessed=True)
+        for cue in source
+    ]
+    end_index = start_index + len(source) - 1
+    seen: set[int] = set()
+    for item in edits:
+        if not isinstance(item, dict):
+            raise RuntimeError("矫正模型 edits 中包含非对象条目")
+        raw_index = item["i"] if "i" in item else item.get("index")
+        if type(raw_index) is not int:
+            raise RuntimeError("矫正模型 edits 条目缺少有效的整数索引 i")
+        if raw_index < start_index or raw_index > end_index:
+            raise RuntimeError(
+                f"矫正模型返回的索引 {raw_index} 超出当前批次范围 [{start_index}, {end_index}]"
+            )
+        if raw_index in seen:
+            raise RuntimeError(f"矫正模型返回的索引 {raw_index} 重复")
+        seen.add(raw_index)
+
+        raw_text = item["t"] if "t" in item else item.get("text")
+        if not isinstance(raw_text, str):
+            raise RuntimeError(f"矫正模型索引 {raw_index} 缺少有效的文本字段 t")
+        raw_reason = item["r"] if "r" in item else item.get("reason", "")
+        if raw_reason is None:
+            raw_reason = ""
+        if not isinstance(raw_reason, str):
+            raise RuntimeError(f"矫正模型索引 {raw_index} 的 reason 字段无效")
+        raw_review = item["review"] if "review" in item else item.get("needs_review", False)
+        if type(raw_review) is not bool:
+            raise RuntimeError(f"矫正模型索引 {raw_index} 的 review 字段必须为布尔值")
+
+        decisions[raw_index - start_index] = CorrectionDecision(
+            text=raw_text,
+            needs_review=raw_review,
+            reason=raw_reason,
+            assessed=True,
+        )
+    return ParsedCorrection(decisions=decisions, glossary=glossary)
+
+
+def parse_correction_payload(
     text: str, source: list[Cue], *, start_index: int = 1, recover_empty_text: bool = True
-) -> list[CorrectionDecision]:
+) -> ParsedCorrection:
     normalized = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     normalized = normalized.removeprefix("\ufeff").lstrip()
     if not normalized:
@@ -59,31 +138,37 @@ def parse_correction_response(
         marker = fence[1]
         if closing.startswith(marker) and not closing.strip(marker[0]):
             json_text = before_closing
+    glossary: dict[str, str] = {}
     try:
-        payload = _decode_json_array(normalized, json_text, fence is not None)
+        payload = _decode_json_payload(normalized, json_text, fence is not None)
     except json.JSONDecodeError as exc:
         if fence is not None:
             raise RuntimeError(f"矫正模型返回了无效 JSON（第 {exc.lineno} 行，第 {exc.colno} 列）") from exc
         decisions = [CorrectionDecision(message) for message in
                      _legacy_messages(normalized, source, start_index)]
     else:
-        if not isinstance(payload, list) or len(payload) != len(source):
+        if isinstance(payload, dict):
+            parsed = _parse_sparse_patch(payload, source, start_index=start_index)
+            decisions = parsed.decisions
+            glossary = parsed.glossary
+        elif isinstance(payload, list) and len(payload) == len(source):
+            decisions = []
+            for item in payload:
+                if isinstance(item, str):
+                    decisions.append(CorrectionDecision(item))
+                elif (
+                    isinstance(item, dict)
+                    and isinstance(item.get("text"), str)
+                    and type(item.get("needs_review")) is bool
+                    and isinstance(item.get("reason", ""), str)
+                ):
+                    decisions.append(CorrectionDecision(
+                        item["text"], item["needs_review"], item.get("reason", ""), True,
+                    ))
+                else:
+                    raise RuntimeError("矫正模型输出了无效的字幕条目或复核字段")
+        else:
             raise RuntimeError("矫正模型改变了字幕条目数")
-        decisions = []
-        for item in payload:
-            if isinstance(item, str):
-                decisions.append(CorrectionDecision(item))
-            elif (
-                isinstance(item, dict)
-                and isinstance(item.get("text"), str)
-                and type(item.get("needs_review")) is bool
-                and isinstance(item.get("reason", ""), str)
-            ):
-                decisions.append(CorrectionDecision(
-                    item["text"], item["needs_review"], item.get("reason", ""), True,
-                ))
-            else:
-                raise RuntimeError("矫正模型输出了无效的字幕条目或复核字段")
     for cue, decision in zip(source, decisions):
         if not decision.text.strip():
             if not recover_empty_text or not cue.message.strip():
@@ -104,7 +189,15 @@ def parse_correction_response(
         if "\ufffd" in decision.text or _MARKER_RE.search(decision.text):
             decision.needs_review = True
             decision.reason = decision.reason or "仍含损坏字符或听不清标记，需回听确认"
-    return decisions
+    return ParsedCorrection(decisions=decisions, glossary=glossary)
+
+
+def parse_correction_response(
+    text: str, source: list[Cue], *, start_index: int = 1, recover_empty_text: bool = True
+) -> list[CorrectionDecision]:
+    return parse_correction_payload(
+        text, source, start_index=start_index, recover_empty_text=recover_empty_text,
+    ).decisions
 
 
 def _validate_candidate_change(source: str, candidate: str) -> str | None:

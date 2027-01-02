@@ -24,9 +24,9 @@ _SUPPORTED_OPTIONS: dict[str, frozenset[str]] = {}
 
 DEFAULT_ASR_TEMPLATE = (
     "$crispasr_executable --backend $backend --model $model_file "
-    "--aligner-model $aligner_file --force-aligner --language $language "
+    "--language $language "
     "--output-srt --output-file $output_file --file $input_file --vad "
-    "--vad-model firered --vad-threshold 0.45 --vad-max-speech-duration-s 12 "
+    "--vad-model silero --vad-threshold 0.30 --vad-max-speech-duration-s 30 "
     "--vad-min-silence-duration-ms 300 --vad-speech-pad-ms 200 --max-new-tokens 512 "
     "--frequency-penalty 0.0 "
     "--temperature 0.0 --flush-after 1 --split-on-punct"
@@ -49,6 +49,26 @@ _HAAS_BACKENDS = frozenset({"haas", "haas-ja", "haas-asr"})
 
 def _is_haas_backend(backend: str | None) -> bool:
     return str(backend or "").strip().lower() in _HAAS_BACKENDS
+
+
+def _pick_default_model(models: list[str], backend: str | None) -> str:
+    if not models:
+        return ""
+    if _is_haas_backend(backend):
+        haas_models = [
+            name for name in models if "haas" in name.lower() and name.lower().endswith(".gguf")
+        ]
+        if haas_models:
+            def _priority(name: str) -> tuple[int, str]:
+                lower = name.lower()
+                if re.search(r"q8[_-]0", lower):
+                    return (0, lower)
+                if "f16" in lower or "f32" in lower:
+                    return (1, lower)
+                return (2, lower)
+
+            return sorted(haas_models, key=_priority)[0]
+    return models[0]
 
 
 def _is_moss_command(command: list[str]) -> bool:
@@ -113,7 +133,7 @@ def transcribe_wav(
     executable = info["executable"]
     if not executable:
         raise FileNotFoundError("未找到 CrispASR 可执行文件，请放到 bin/crispasr")
-    model = settings.asr.model or (info["models"][0] if info["models"] else "")
+    model = settings.asr.model or _pick_default_model(info["models"], settings.asr.backend)
     aligner = settings.asr.aligner or (info["aligners"][0] if info["aligners"] else "")
     if not model:
         raise FileNotFoundError("未找到 ASR 模型（.gguf）")
@@ -490,7 +510,7 @@ def build_asr_command(
             executable=executable,
             model_path=model_path,
             aligner_path=aligner_path,
-            backend=settings.asr.backend or "qwen3-1.7b",
+            backend=settings.asr.backend or "haas",
             language=settings.asr.language or settings.source_lang or "ja",
             prompt=settings.asr.prompt,
             input_file=input_file,
@@ -521,7 +541,7 @@ def _command_from_settings(
     asr = settings.asr
     command = [
         executable,
-        "--backend", asr.backend or "qwen3-1.7b",
+        "--backend", asr.backend or "haas",
         "--model", str(model_path),
     ]
     if asr.force_aligner and not _is_haas_backend(asr.backend):

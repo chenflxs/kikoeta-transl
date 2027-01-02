@@ -19,6 +19,8 @@ LOCAL_LLAMA_OPENAI_BASE = f"{LOCAL_LLAMA_ENDPOINT}/v1"
 
 
 FALLBACK_ASR_BACKENDS = [
+    "haas",
+    "haas-ja-v1.5",
     "whisper",
     "parakeet",
     "canary",
@@ -30,8 +32,6 @@ FALLBACK_ASR_BACKENDS = [
     "voxtral4b",
     "granite",
     "moss-diarize",
-    "haas",
-    "haas-ja-v1.5",
 ]
 
 SOURCE_LANGS = [

@@ -74,7 +74,7 @@ class StageFlags:
 class AsrSettings:
     model: str = ""
     aligner: str = ""
-    backend: str = "qwen3-1.7b"
+    backend: str = "haas"
     language: str = "ja"
     prompt: str = ""
     extra_args: str = ""
@@ -109,7 +109,7 @@ class AsrSettings:
     gpu_backend: str = "auto"
     flash_attn: bool = True
     enable_vad: bool = True
-    vad_max_speech_duration_s: float = 12.0
+    vad_max_speech_duration_s: float = 30.0
     vad_min_silence_duration_ms: int = 300
     vad_speech_pad_ms: int = 200
     max_new_tokens: int = 512
@@ -119,9 +119,9 @@ class AsrSettings:
     condition_on_previous_text: bool = True
     temperature: float = 0.0
     split_on_punct: bool = True
-    vad_model: str = "firered"
-    vad_threshold: float = 0.45
-    force_aligner: bool = True
+    vad_model: str = "silero"
+    vad_threshold: float = 0.30
+    force_aligner: bool = False
 
 
 @dataclass
@@ -336,7 +336,7 @@ class AppSettings:
     target_lang: str = "zh-cn"
     flags: StageFlags = field(default_factory=StageFlags)
     asr: AsrSettings = field(default_factory=AsrSettings)
-    asr_preset: str = "qwen3"
+    asr_preset: str = "haas"
     asr_presets: dict[str, dict[str, Any]] = field(default_factory=dict)
     correct: CorrectionSettings = field(default_factory=CorrectionSettings)
     translate: TranslateSettings = field(default_factory=TranslateSettings)
@@ -392,7 +392,7 @@ class AppSettings:
                 enable_translate=bool(flags.get("enable_translate", True)),
             ),
             asr=_asr_from_dict(asr, str(raw.get("source_lang") or "ja")),
-            asr_preset=str(raw.get("asr_preset") or "qwen3"),
+            asr_preset=str(raw.get("asr_preset") or "haas"),
             asr_presets=(
                 {
                     str(name): dict(values)
@@ -482,7 +482,7 @@ def _asr_from_dict(asr: dict[str, Any], source_lang: str) -> AsrSettings:
     return AsrSettings(
         model=str(asr.get("model") or ""),
         aligner=str(asr.get("aligner") or ""),
-        backend=str(asr.get("backend") or "qwen3-1.7b"),
+        backend=str(asr.get("backend") or "haas"),
         language=str(asr.get("language") or source_lang or "ja"),
         prompt=str(asr.get("prompt") or ""),
         extra_args=extra_args,
@@ -517,7 +517,7 @@ def _asr_from_dict(asr: dict[str, Any], source_lang: str) -> AsrSettings:
         gpu_backend=str(asr.get("gpu_backend") or "auto"),
         flash_attn=_as_bool(asr.get("flash_attn"), True),
         enable_vad=_as_bool(asr.get("enable_vad"), True),
-        vad_max_speech_duration_s=_as_float(asr.get("vad_max_speech_duration_s"), 12.0),
+        vad_max_speech_duration_s=_as_float(asr.get("vad_max_speech_duration_s"), 30.0),
         vad_min_silence_duration_ms=_as_int(asr.get("vad_min_silence_duration_ms"), 300),
         vad_speech_pad_ms=_as_int(asr.get("vad_speech_pad_ms"), 200),
         max_new_tokens=max_new_tokens,
@@ -527,9 +527,9 @@ def _asr_from_dict(asr: dict[str, Any], source_lang: str) -> AsrSettings:
         condition_on_previous_text=_as_bool(asr.get("condition_on_previous_text"), True),
         temperature=_as_float(asr.get("temperature"), 0.0),
         split_on_punct=_as_bool(asr.get("split_on_punct"), True),
-        vad_model=str(asr.get("vad_model") or "firered"),
-        vad_threshold=_as_float(asr.get("vad_threshold"), 0.45),
-        force_aligner=_as_bool(asr.get("force_aligner"), True),
+        vad_model=str(asr.get("vad_model") or "silero"),
+        vad_threshold=_as_float(asr.get("vad_threshold"), 0.30),
+        force_aligner=_as_bool(asr.get("force_aligner"), False),
     )
 
 

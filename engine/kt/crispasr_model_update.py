@@ -16,12 +16,14 @@ CRISPASR_MODEL_CATALOG: tuple[dict, ...] = (
     {
         "id": "haas-ja-v1.5-q8_0",
         "name": "Haas-ja v1.5 (GGUF Q8_0)",
-        "description": "有独显推荐（需 CrispASR v0.8.50+），精度最高、原生时间戳、无需 Aligner",
+        "description": "默认推荐（有独显，需 CrispASR v0.8.50+），精度最高、原生时间戳、无需 Aligner",
         "repo": "cstr/Haas-ja-v1.5-GGUF",
         "filename": "haas-ja-v1.5-q8_0.gguf",
         "size": 656185632,
         "backend": "haas",
         "role": "asr",
+        "recommended": True,
+        "deprecated": False,
     },
     {
         "id": "haas-ja-v1.5-q4_k",
@@ -32,26 +34,32 @@ CRISPASR_MODEL_CATALOG: tuple[dict, ...] = (
         "size": 404750336,
         "backend": "haas",
         "role": "asr",
+        "recommended": False,
+        "deprecated": False,
     },
     {
         "id": "qwen3-asr-1.7b-ja-anime-q4_k",
         "name": "Qwen3-ASR 1.7B Anime (Q4_K)",
-        "description": "日语动漫 / Galgame 听写，推荐配合 Forced Aligner 使用",
+        "description": "已过时（仅旧版兼容）：日语动漫 / Galgame 听写，不再推荐新用户使用",
         "repo": "cstr/qwen3-asr-1.7b-ja-anime-GGUF",
         "filename": "qwen3-asr-1.7b-ja-anime-q4_k.gguf",
         "size": 1490917376,
         "backend": "qwen3-1.7b",
         "role": "asr",
+        "recommended": False,
+        "deprecated": True,
     },
     {
         "id": "qwen3-forced-aligner-0.6b-q4_k",
         "name": "Qwen3 Forced Aligner 0.6B (Q4_K)",
-        "description": "Qwen3 字词级时间轴对齐模型",
+        "description": "已过时（仅旧版兼容）：仅配合旧版 Qwen3-ASR 使用",
         "repo": "cstr/qwen3-forced-aligner-0.6b-GGUF",
         "filename": "qwen3-forced-aligner-0.6b-q4_k.gguf",
         "size": 529001216,
         "backend": "",
         "role": "aligner",
+        "recommended": False,
+        "deprecated": True,
     },
 )
 
@@ -99,6 +107,8 @@ class CrispAsrModelDownloader:
                     "total_bytes": entry["size"],
                     "installed": installed,
                     "path": str(target),
+                    "recommended": bool(entry.get("recommended", False)),
+                    "deprecated": bool(entry.get("deprecated", False)),
                 }
             )
         return {

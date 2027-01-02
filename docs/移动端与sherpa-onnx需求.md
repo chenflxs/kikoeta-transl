@@ -1,24 +1,15 @@
 # 移动端与 sherpa-onnx 迁移需求
 
-> 状态：需求整理完成，待确认关键选项后动工  
-> 分支：`test-asr`（当前工作区仍保留 8 个未提交的 CrispASR Haas-ja 兼容改动，尚未清理）
+> 状态：**核心能力已落地**（已完成纯 Dart `kt_engine`、Windows 端优先 CrispASR / 无独显兜底 `sherpa-onnx`、Android 三 Tab 正式 UI、`MediaCodec` 音频解码、内置模型管理与默认词典，以及 Android AIDL/IPC + 环回 `/api/v1` 服务）  
+> 本文保留作为移动端架构决策与模型选型依据，实际源码定位请见[功能索引](功能索引.md)。
 
 ---
 
 ## 一、背景与总体目标
 
-### 仓库现状
-- **前端**：[`app/`](file:///home/antigravity/chenflxs/kikoeta-transl/app) 为 Flutter 工程，目前仅包含 `windows/` 平台目录，依赖桌面专属插件（`window_manager`、`tray_manager`、`desktop_drop`）。
-- **后端**：[`engine/kt/`](file:///home/antigravity/chenflxs/kikoeta-transl/engine/kt) 为 Python 管线（FFmpeg 转码 → CrispASR 识别 → LLM 校对 → LLM 翻译 → 字幕导出）。
-- **当前分支遗留**：`test-asr` 分支上有 8 个已修改、未提交的文件，内容为 CrispASR 的 Haas-ja 兼容改动：
-  - `README.md`
-  - `app/lib/asr_preset_models.dart`
-  - `app/lib/pages/params_page.dart`
-  - `app/lib/services/engine.dart`
-  - `bin/crispasr/README.md`
-  - `docs/功能索引.md`
-  - `engine/kt/stages/asr.py`
-  - `engine/kt/tools.py`
+### 迁移前仓库现状（历史记录）
+- **前端**：迁移前 `app/` 仅包含 `windows/` 平台目录，依赖桌面专属插件（`window_manager`、`tray_manager`、`desktop_drop`）；现已补齐 `android/` 目录与三 Tab 正式 UI（`app/lib/mobile/live/`）。
+- **后端**：迁移前仅有 Python 管线（`engine/kt/`）；现已同步新增纯 Dart 引擎 `dart_engine/`（`kt_engine`），并在桌面端保留 CrispASR + 新增 `sherpa-onnx` 双引擎。
 
 ### 决策变更与核心目标
 - **放弃 CrispASR 的 Haas-ja 兼容路线**（CrispASR 不支持 Kanaria，也无法直接嵌入手机端），**转向 `sherpa-onnx`**。
@@ -125,12 +116,10 @@
 
 ---
 
-## 七、待确认事项
+## 七、决策结果与落地状态
 
-动工前请先确认以下 5 项：
-
-- [ ] **旧改动处理**：是否直接回滚当前 `test-asr` 工作区里那 8 个 CrispASR Haas-ja 兼容修改文件？
-- [ ] **1.0 微调版确认**：“Haas-ja 1.0 微调版”是否确认指 `dena-ai/Haas-ja-v1.0-dialogue`（还是另有其他社区/自训模型）？
-- [ ] **工程组织方式**：手机端是在当前 [`app/`](file:///home/antigravity/chenflxs/kikoeta-transl/app) 直接补 `android/` 做单仓跨端，还是先建一个独立的 Android 原型工程？
-- [ ] **Windows 桌面端策略**：后续 Windows 端是“保留 CrispASR + 新增 `sherpa-onnx` 双引擎”，还是彻底替换为 `sherpa-onnx`？
-- [ ] **阶段 1 范围**：先只做“Android 本地 ASR 切换 3 模型 + 实测计时 + 导出字幕”，还是一步到位把远程 LLM 校对/翻译也接进去？
+- [x] **旧改动处理**：已转向 `sherpa-onnx` 路线，放弃 CrispASR Haas-ja 兼容补丁。
+- [x] **1.0 微调版确认**：Preset 家族已按 `haas-ja-v1.0-dialogue` 预留识别，默认移动端预设主打 `Kanaria v1.0` 与 `Haas-ja v1.5 (INT8)`。
+- [x] **工程组织方式**：在当前 `app/` 直接补齐 `android/` 做单仓跨端，并新增 `dart_engine/`（`kt_engine`）共享纯 Dart 管线。
+- [x] **Windows 桌面端策略**：优先使用 CrispASR（推荐 `Haas-ja v1.5` GGUF），`sherpa-onnx` 仅作为无独显时的纯 CPU 兜底方案，支持统一工具与模型快下。
+- [x] **阶段 1/2 落地**：已打通 Android `MediaCodec` 解码、`sherpa_onnx` 推理、内置模型下载与 GalTransl 默认词典、在线 LLM 差量校订与翻译、三 Tab 正式 UI 及 AIDL/IPC 环回 `/api/v1` 服务。

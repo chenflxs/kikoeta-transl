@@ -2,21 +2,22 @@
 
 <img src="logo/logo.png" alt="Kikoeta Transl logo" width="128">
 
-[Kikoeta](https://github.com/chenflxs/kikoeta) 的 Windows 听写与翻译伴侣：将音视频或已有字幕处理为带时间轴的歌词 / 字幕，并导出或同步给 Kikoeta 与 [Kikoeta-LLS](https://github.com/chenflxs/kikoeta-LLS) 使用。
+[Kikoeta](https://github.com/chenflxs/kikoeta) 的跨端听写与翻译伴侣（支持 Windows 桌面端与 Android 移动端）：将音视频或已有字幕处理为带时间轴的歌词 / 字幕，并导出或同步给 Kikoeta 与 [Kikoeta-LLS](https://github.com/chenflxs/kikoeta-LLS) 使用。
 
-[![GitHub release](https://img.shields.io/github/v/release/chenflxs/kikoeta-transl?display_name=tag&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/chenflxs/kikoeta-transl/releases) [![License](https://img.shields.io/github/license/chenflxs/kikoeta-transl)](LICENSE) [![Flutter](https://img.shields.io/badge/Flutter-Windows-02569B?logo=flutter)](https://flutter.dev/) [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![GitHub release](https://img.shields.io/github/v/release/chenflxs/kikoeta-transl?display_name=tag&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/chenflxs/kikoeta-transl/releases) [![License](https://img.shields.io/github/license/chenflxs/kikoeta-transl)](LICENSE) [![Flutter](https://img.shields.io/badge/Flutter-Windows%20%7C%20Android-02569B?logo=flutter)](https://flutter.dev/) [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 
 > [!NOTE]
 > 本项目也可作为独立字幕翻译器使用；但如果不需要配合 Kikoeta，更推荐使用 [VoiceTransl](https://github.com/shinnpuru/VoiceTransl)。
 
-[核心特点](#核心特点) · [功能概览](#功能概览) · [快速开始](#快速开始) · [下载与模型配置](#下载与模型配置) · [与 Kikoeta 及 LLS 联动](#与-kikoeta-及-lls-联动) · [开发说明](#开发说明)
+[核心特点](#核心特点) · [功能概览](#功能概览) · [快速开始](#快速开始) · [下载与模型配置](#下载与模型配置) · [Android 端性能推荐](#android-端性能推荐) · [与 Kikoeta 及 LLS 联动](#与-kikoeta-及-lls-联动) · [开发说明](#开发说明)
 
 ## 核心特点
 
-- **音视频与字幕全流程处理**：支持音频、视频及 `SRT`、`LRC`、`VTT`、`ASS`、`SSA` 字幕。音视频可自动听写并生成词级时间轴，已有字幕保留原时间轴。
-- **在线与本地模型灵活切换**：矫正和翻译均支持在线 OpenAI 兼容服务或本地 `llama.cpp`（GGUF）模型；本地模型会在任务开始时自动启动，结束后自动关闭。
-- **内置质量复核与防漏译机制**：文本矫正会输出复核报告记录修改与待回听条目；翻译会自动检查空结果、照抄原文及日译中残留假名，并逐条补译最多 3 次。
-- **多格式导出与 Kikoeta 生态闭环**：支持同时导出多种字幕格式与精细化 LRC 排版，并与 Kikoeta 客户端（含远程设置控制）、Kikoeta-LLS 远程歌词库及自建站写回深度联动。
+- **音视频与字幕全流程处理**：支持音频、视频及 `SRT`、`LRC`、`VTT`、`ASS`、`SSA` 字幕。音视频可自动听写并生成时间轴（CrispASR 支持词级对齐，sherpa-onnx 支持 VAD 分段与时间轴去重叠），已有字幕保留原时间轴。
+- **双平台独立引擎架构**：Windows 桌面端提供 Python 后端，**优先使用 CrispASR 引擎**（`sherpa-onnx` 仅作为无独显时的纯 CPU 兜底）；Android 移动端内置纯 Dart 引擎（`kt_engine`），默认采用 `sherpa-onnx`、`Silero VAD` 与原生 `MediaCodec` 音频解码，无需 Python 或完整 FFmpeg。
+- **在线与本地模型灵活切换**：矫正和翻译均支持在线 OpenAI 兼容服务或本地 `llama.cpp`（GGUF）模型（桌面端）；本地模型会在任务开始时自动启动，结束后自动关闭。
+- **内置质量复核与防漏译机制**：文本矫正采用差量校订并输出复核报告记录修改与待回听条目；翻译会自动检查空结果、照抄原文及日译中残留假名，并逐条补译最多 3 次。
+- **多格式导出与 Kikoeta 生态闭环**：支持同时导出多种字幕格式与精细化 LRC 排版，并通过远程 HTTP API 或 Android 本机 AIDL/IPC 通道与 Kikoeta 客户端、Kikoeta-LLS 远程歌词库及自建站写回深度联动。
 
 ```text
 音视频 → 转码 → 听写 → [矫正] → [翻译] → LRC / SRT / VTT / ASS
@@ -38,10 +39,11 @@
 - **LRC 精细化选项**：LRC 支持配置时间戳精度（2 位百分秒 / 3 位毫秒）以及双语排版方式（同行拼接 / 同时间戳双行）；双语 SRT 在同一字幕块中换行。
 - **成果与缓存管理**：「最近」页可查看并打开已记录的翻译成果，按任务清理 GalTransl 缓存，或删除单条 / 全部最近记录，同时保留已记录的导出成果和独立的 Kikoeta 歌词缓存。
 
-### 桌面体验与工作流
+### 桌面与移动端体验
 
-- **桌面端与自动保存**：提供 Windows 桌面应用（支持系统托盘）；离开模型、听写参数、模型参数、输出或设置页时，未保存的改动会自动保存。
-- **更新检查与工具维护**：「设置」页内置 CrispASR 更新检测与按硬件推荐一键下载安装，并提供项目仓库入口与应用新版本检查（发现更新后可进入发布页下载）。
+- **Windows 桌面端与自动保存**：提供 Windows 桌面应用（支持系统托盘）；离开模型、听写参数、模型参数、输出或设置页时，未保存的改动会自动保存。
+- **Android 移动端三 Tab 界面**：提供「任务」「最近」「配置」三 Tab 正式 UI，内置全量听写参数、API 与 LLS 配置页、Kanaria v1.0 / Haas-ja-v1.5 预设、应用内模型下载管理及 GalTransl 默认词典；音频解码直接调用原生 `MediaCodec`，校订与翻译复用纯 Dart 引擎管线。
+- **统一工具/模型快下与更新检查**：「设置」页与「模型」页支持 FFmpeg、CrispASR、`sherpa-onnx` 及对应模型的一键检测与下载安装（含校验与失败回滚），并提供项目仓库入口与应用新版本检查（发现更新后可进入发布页下载）。
 - **单工作流与断点恢复**：同时处理一个工作流，工作流内按顺序处理多个文件。支持通过 API 暂存、插队和恢复；引擎重启后可从检查点恢复未完成工作流。
 - **多语言界面**：界面支持简体中文、繁体中文、英语、日语和俄语，可在「设置 → 界面与服务 → 界面语言」切换或跟随系统；英语、日语和俄语为 beta，不影响源语言和翻译目标。
 
@@ -70,22 +72,43 @@
 
 | 资源 | 放置位置 | 快速链接 |
 | --- | --- | --- |
-| `ffmpeg`、`ffprobe` | `bin/ffmpeg/` | [FFmpeg 下载页](https://ffmpeg.org/download.html) |
+| `ffmpeg`、`ffprobe` | `bin/ffmpeg/` | [FFmpeg 下载页](https://ffmpeg.org/download.html)（也可在桌面端「设置」页一键下载） |
 | `CrispASR` 可执行文件 | `bin/crispasr/` | [CrispASR Releases](https://github.com/CrispStrobe/CrispASR/releases)（也可在「设置」页直接检测并下载推荐包） |
+| `sherpa-onnx` 与 `Silero VAD`（Windows 兜底可选） | `bin/sherpa-onnx/` | [sherpa-onnx Releases](https://github.com/k2-fsa/sherpa-onnx/releases)（Windows 端仅作无独显兜底；支持在应用内一键安装运行库与 `silero_vad.onnx`） |
 | 本地翻译模型与 `llama-server`（可选） | `bin/llama/` | [llama.cpp Releases](https://github.com/ggml-org/llama.cpp/releases) |
 
-将 `ffmpeg.exe`、`ffprobe.exe` 放入 `bin/ffmpeg/`，并将 CrispASR 发布包中的 `crispasr.exe` 放入 `bin/crispasr/`。也可以将 `ffmpeg` 安装到系统 `PATH`；只处理已有字幕时不需要 CrispASR。
+将 `ffmpeg.exe`、`ffprobe.exe` 放入 `bin/ffmpeg/`，并将 CrispASR 发布包中的 `crispasr.exe` 放入 `bin/crispasr/`。也可以将 `ffmpeg` 安装到系统 `PATH`；只处理已有字幕时不需要 CrispASR 或 `sherpa-onnx`。桌面端 `sherpa-onnx` 目录说明见 [`bin/sherpa-onnx/README.md`](bin/sherpa-onnx/README.md)。
 
 ### ASR 与时间轴对齐模型
 
-本项目使用 CrispASR 的 GGUF 模型。请将下表中各下载页提供的一个 `.gguf` 文件放进 `bin/crispasr/`；不要下载仅供 Python/Transformers 使用的 Safetensors 权重。模型页点击「查询模型列表」后会自动发现文件。
+Windows 桌面端**优先使用 CrispASR（GGUF）**，`sherpa-onnx` 仅作为无独显时的纯 CPU 兜底方案。使用 CrispASR 时，请将下表中的 `.gguf` 文件放进 `bin/crispasr/`（不要下载 Safetensors 权重），或在应用内直接快下：
 
-| 用途 | 建议模型与文件 | 魔搭 | Hugging Face |
+| 状态 / 用途 | 建议模型与文件 | 魔搭 | Hugging Face |
 | --- | --- | --- | --- |
-| 日语动漫 / Galgame 听写 | `qwen3-asr-1.7b-ja-anime`；推荐 `qwen3-asr-1.7b-ja-anime-q4_k.gguf`（约 1.5 GB） | [搜索同名 GGUF](https://modelscope.cn/models?name=qwen3-asr-1.7b-ja-anime-GGUF) | [模型页](https://huggingface.co/cstr/qwen3-asr-1.7b-ja-anime-GGUF) |
-| 字词级时间轴 | `qwen3-forced-aligner-0.6b`；推荐 `qwen3-forced-aligner-0.6b-q4_k.gguf`（约 0.5 GB） | [搜索同名 GGUF](https://modelscope.cn/models?name=qwen3-forced-aligner-0.6b-GGUF) | [模型页](https://huggingface.co/cstr/qwen3-forced-aligner-0.6b-GGUF) |
+| **推荐**：日语听写与原生时间戳（需 CrispASR `v0.8.50+`） | `Haas-ja v1.5`；推荐 `haas-ja-v1.5-q8_0.gguf`（约 626 MB，精度最高），轻量可选 `haas-ja-v1.5-q4_k.gguf`（约 386 MB） | [搜索同名 GGUF](https://modelscope.cn/models?name=Haas-ja-v1.5-GGUF) | [模型页](https://huggingface.co/cstr/Haas-ja-v1.5-GGUF) |
+| **已过时**（旧版兼容）：日语动漫 / Galgame 听写 | `qwen3-asr-1.7b-ja-anime-q4_k.gguf`（约 1.5 GB，不再推荐新用户使用） | [搜索同名 GGUF](https://modelscope.cn/models?name=qwen3-asr-1.7b-ja-anime-GGUF) | [模型页](https://huggingface.co/cstr/qwen3-asr-1.7b-ja-anime-GGUF) |
+| **已过时**（旧版兼容）：Qwen3 字词级时间轴 | `qwen3-forced-aligner-0.6b-q4_k.gguf`（约 0.5 GB，仅配合旧版 Qwen3-ASR 使用） | [搜索同名 GGUF](https://modelscope.cn/models?name=qwen3-forced-aligner-0.6b-GGUF) | [模型页](https://huggingface.co/cstr/qwen3-forced-aligner-0.6b-GGUF) |
 
-在「模型」页中选择这两个文件，`backend` 选择 `qwen3-1.7b`（或 CrispASR 列出的等效 Qwen3 backend），源语言选择 `ja`。Q4_K 是默认推荐的体积与质量平衡；显存或内存充足时也可选择同页的 Q8_0 文件。
+推荐使用 **`Haas-ja v1.5`**：在「模型」页选择对应 `.gguf` 文件，`backend` 选择 `haas`，源语言选择 `ja`；该模型自带原生时间戳，无需额外挂载 Forced Aligner。旧版 `qwen3-asr-1.7b-ja-anime` 与 `qwen3-forced-aligner-0.6b` 已标记为过时，仅保留旧版兼容（如仍需使用，`backend` 选择 `qwen3-1.7b`）。
+
+使用 **sherpa-onnx**（Windows 端仅建议在无独立显卡时作为兜底使用；Android 端默认使用）时，推荐使用以下模型（搭配 `silero_vad.onnx`），桌面端与移动端均支持在应用内按需下载：
+
+| 模型 | 预设名 | 体积参考 | 特点 |
+| --- | --- | --- | --- |
+| `Kanaria v1.0`（仅安卓） | `kanaria` | ~268 MB（262M · INT8） | 仅安卓端提供；最轻最快、发热最低，适合长轨离线与配合 LLM 校对 |
+| `Haas-ja v1.5 (INT8)` | `haas-ja-v1.5` | ~610 MB（616M · INT8） | 综合精度更高，耳语 / ASMR 与强抗噪表现突出 |
+
+## Android 端性能推荐
+
+Android 端要求 **Android 8.0+（API 26+）**、`arm64-v8a` 架构，默认采用 `sherpa-onnx` **纯 CPU INT8 推理**（无需依赖 NPU 驱动，默认搭配 `Silero VAD`）。模型不打入 APK 安装包，安装后可在应用内按需下载。
+
+| 档位 | 高通骁龙（运行内存） | 联发科（运行内存） |
+| --- | --- | --- |
+| **基础可用（Kanaria v1.0）** | 骁龙 480 / 695 / 730 / 855+（≥4–6 GB） | Helio G99 / 天玑 6020 / 7050 / 8000 / 9000+（≥4–6 GB） |
+| **完整推荐（含 Haas-ja-v1.5）** | 骁龙 6 Gen 1 / 778G / 855+（≥6–8 GB） | 天玑 7300 / 8000 / 9000+（≥6–8 GB） |
+
+- **Kanaria v1.0**（~268 MB，峰值内存约 0.35 GB）：轻量、省电、发热低，适合入门与中端机型或长音轨离线转写。
+- **Haas-ja-v1.5**（~610 MB，峰值内存约 0.70 GB）：精度与抗噪更好，建议在完整推荐档位及以上的设备上使用，并留意长音轨持续运行时的温控降频。
 
 ### 本地翻译模型
 
@@ -118,8 +141,9 @@
 
 ### 连接与远程控制
 
-- 同机使用时在 Kikoeta 中填写 `http://127.0.0.1:2370` 和 KT「设置」页的远程账号密码。跨机器时开启「远程访问」，填写 KT 所在电脑的局域网地址。默认用户名为 `admin`，默认密码为 `kikoeta`，可在「设置」页修改。
+- **Windows 桌面端**：同机使用时在 Kikoeta 中填写 `http://127.0.0.1:2370` 和 KT「设置」页的远程账号密码。跨机器时开启「远程访问」，填写 KT 所在电脑的局域网地址。默认用户名为 `admin`，默认密码为 `kikoeta`，可在「设置」页修改。
 - 提供密钥字段加密传输的远程设置接口，支持在 Kikoeta 听写翻译页内置的 **KT 简易控制台** 中远程调整常用配置。
+- **Android 移动端**：通过 AIDL/IPC（`IKikoetaTranslControl`）与同机 Kikoeta 完成握手、令牌刷新与保活提示，并由纯 Dart 环回服务（`127.0.0.1` 随机端口 + 临时会话令牌）复用 `/api/v1/*` 协议。
 
 ### 任务暂存、插队与恢复
 
@@ -153,20 +177,21 @@ Kikoeta Transl 主要在 GalTransl 之外增加音视频转码、语音识别、
 
 | 模块 | 方案 |
 | --- | --- |
-| 桌面界面 | Flutter (Windows) |
-| 后端引擎 | Python 3.10+ |
-| 语音识别与对齐 | CrispASR (GGUF) |
-| 翻译框架 | GalTransl 8.4.2 |
-| 本地推理与转码 | llama.cpp / FFmpeg |
+| 跨端界面 | Flutter (Windows / Android) |
+| 后端引擎 | Python 3.10+（桌面端）/ 纯 Dart `kt_engine`（移动端） |
+| 语音识别与对齐 | CrispASR (GGUF) + sherpa-onnx (ONNX) + Silero VAD |
+| 翻译框架 | GalTransl 8.4.2（桌面端）/ Dart 适配层与内置默认词典（移动端） |
+| 推理与音视频解码 | llama.cpp / FFmpeg（Windows）· 原生 MediaCodec（Android） |
 
 ### 项目结构
 
 ```text
 kikoeta-transl/
-├── app/                # Flutter Windows 桌面端
+├── app/                # Flutter 跨端应用（Windows 桌面端 + Android 移动端）
+├── dart_engine/        # 纯 Dart 伴侣引擎 kt_engine（移动端与独立 CLI）
 ├── engine/             # Python 服务、处理管线与内置 GalTransl 8.4.2
-├── bin/                # 本地工具与模型放置目录（ffmpeg / crispasr / llama）
-├── docs/               # 功能索引与网络接口文档
+├── bin/                # 本地工具与模型放置目录（ffmpeg / crispasr / sherpa-onnx / llama）
+├── docs/               # 功能索引、网络接口与移动端设计文档
 └── build.py            # Windows 发布包交互式构建脚本
 ```
 
@@ -174,18 +199,26 @@ kikoeta-transl/
 
 ### 从源码运行与打包
 
-运行环境：Windows 10/11 x64、Python 3.10+；运行或构建桌面界面还需要 Flutter SDK。音视频听写和本地模型功能需要按上文准备 `ffmpeg`、CrispASR 和模型。
+运行环境：
+- **Windows 桌面端**：Windows 10/11 x64、Python 3.10+、Flutter SDK。音视频听写和本地模型功能需要按上文准备 `ffmpeg`、CrispASR / `sherpa-onnx` 和模型。
+- **Android 移动端**：Flutter SDK、Android SDK（`minSdk 26`，目标 ABI `arm64-v8a`）。
 
 ```powershell
-# 1. 启动 engine
+# 1. 启动 Windows engine
 cd engine
 python -m pip install -r requirements.txt
 python server.py
 
-# 2. 另开终端启动桌面端
+# 2. 另开终端启动 Windows 桌面端
 cd app
 flutter pub get
 flutter run -d windows
+
+# 3. 运行或打包 Android 移动端
+cd app
+flutter pub get
+flutter run -d android
+flutter build apk --release
 ```
 
 构建 Windows 发布包：

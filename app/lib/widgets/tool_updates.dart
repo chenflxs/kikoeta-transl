@@ -761,6 +761,8 @@ class _AsrModelDownloadDialogState extends State<_AsrModelDownloadDialog> {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final installed = model['installed'] == true;
+    final recommended = model['recommended'] == true;
+    final deprecated = model['deprecated'] == true;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -768,6 +770,8 @@ class _AsrModelDownloadDialogState extends State<_AsrModelDownloadDialog> {
         border: Border.all(
           color: installed
               ? scheme.primary.withValues(alpha: .4)
+              : deprecated
+              ? Colors.amber.withValues(alpha: .4)
               : scheme.outlineVariant,
         ),
         borderRadius: BorderRadius.circular(10),
@@ -780,15 +784,55 @@ class _AsrModelDownloadDialogState extends State<_AsrModelDownloadDialog> {
               children: [
                 Wrap(
                   spacing: 8,
+                  runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       '${model['name'] ?? model['id']}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
+                        color: deprecated ? scheme.onSurfaceVariant : null,
                       ),
                     ),
+                    if (recommended)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.primary.withValues(alpha: .14),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '默认推荐',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    if (deprecated)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: .16),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '已过时',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.amber.shade900,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     Text(
                       _formatBytes((model['total_bytes'] as num?) ?? 0),
                       style: TextStyle(

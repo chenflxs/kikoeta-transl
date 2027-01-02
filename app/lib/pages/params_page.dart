@@ -54,14 +54,14 @@ class _ParamsPageState extends State<ParamsPage> {
     'haas-ja-v1.5',
   };
   static const _desktopBasePresets = {
-    'qwen3',
-    'moss',
     'haas',
     'haas-ja-v1.5',
+    'moss',
+    'qwen3',
   };
   static Set<String> get _basePresets =>
       _isMobile ? _mobileBasePresets : _desktopBasePresets;
-  static String get _defaultPreset => _isMobile ? 'kanaria' : 'qwen3';
+  static String get _defaultPreset => _isMobile ? 'kanaria' : 'haas';
 
   bool get _isSherpaPreset {
     final family = asrPresetFamily(
@@ -123,16 +123,13 @@ class _ParamsPageState extends State<ParamsPage> {
     'sensitivity': _text(asr['sensitivity'], 'balanced'),
     'seed': _text(asr['seed'], '0'),
     'temperature_inc': _text(asr['temperature_inc'], '0.2'),
-    'vad_max_speech': _text(
-      asr['vad_max_speech_duration_s'],
-      _isMobile ? '30' : '12',
-    ),
+    'vad_max_speech': _text(asr['vad_max_speech_duration_s'], '30'),
     'vad_min_silence': _text(
       asr['vad_min_silence_duration_ms'],
       _isMobile ? '500' : '300',
     ),
-    'vad_model': _text(asr['vad_model'], _isMobile ? 'silero' : 'firered'),
-    'vad_threshold': _text(asr['vad_threshold'], _isMobile ? '0.30' : '0.45'),
+    'vad_model': _text(asr['vad_model'], 'silero'),
+    'vad_threshold': _text(asr['vad_threshold'], '0.30'),
     'max_new_tokens': _text(asr['max_new_tokens'], '512'),
     'frequency_penalty': _text(asr['frequency_penalty'], '0.0'),
     'temperature': _text(asr['temperature'], '0.0'),
@@ -148,9 +145,7 @@ class _ParamsPageState extends State<ParamsPage> {
   void _loadFlags(Map asr) {
     enableVad = asr['enable_vad'] != false;
     splitOnPunct = asr['split_on_punct'] != false;
-    forceAligner = _isMobile
-        ? asr['force_aligner'] == true
-        : asr['force_aligner'] != false;
+    forceAligner = asr['force_aligner'] == true;
     splitOnWord = asr['split_on_word'] == true;
     noFallback = asr['no_fallback'] == true;
     noPunctuation = asr['no_punctuation'] == true;
@@ -178,9 +173,7 @@ class _ParamsPageState extends State<ParamsPage> {
       'template': '${asr['extra_args'] ?? ''}'.trim(),
       'enable_vad': asr['enable_vad'] != false,
       'split_on_punct': asr['split_on_punct'] != false,
-      'force_aligner': _isMobile
-          ? asr['force_aligner'] == true
-          : asr['force_aligner'] != false,
+      'force_aligner': asr['force_aligner'] == true,
       'split_on_word': asr['split_on_word'] == true,
       'no_fallback': asr['no_fallback'] == true,
       'no_punctuation': asr['no_punctuation'] == true,
@@ -238,7 +231,20 @@ class _ParamsPageState extends State<ParamsPage> {
       _presets[sherpaName] = preset;
     }
     if (!_isMobile) {
-      _presets.putIfAbsent('qwen3', () => Map.of(current));
+      if (!_presets.containsKey('qwen3')) {
+        final qwen3 = {
+          ...defaults,
+          'enable_vad': true,
+          'force_aligner': true,
+          'vad_model': 'firered',
+          'vad_threshold': '0.45',
+          'vad_max_speech': '12',
+          'vad_min_silence': '300',
+          'base_preset': 'qwen3',
+        };
+        qwen3['template'] = _generatedTemplate(qwen3);
+        _presets['qwen3'] = qwen3;
+      }
       // Refresh the built-in preset on upgrade; named custom presets retain tuning.
       // CrispASR 0.8.35 moss-diarize uses greedy decoding without frequency penalty.
       final moss = {
@@ -496,7 +502,7 @@ class _ParamsPageState extends State<ParamsPage> {
       'temperature_inc':
           _option(tokens, ['--temperature-inc', '-tpi']) ?? '0.2',
       'vad_model': _option(tokens, ['--vad-model']) ?? 'silero',
-      'vad_threshold': _option(tokens, ['--vad-threshold']) ?? '0.45',
+      'vad_threshold': _option(tokens, ['--vad-threshold']) ?? '0.30',
       'vad_max_speech': _option(tokens, ['--vad-max-speech-duration-s']) ?? '30',
       'vad_min_silence':
           _option(tokens, ['--vad-min-silence-duration-ms']) ?? '300',
@@ -640,7 +646,7 @@ class _ParamsPageState extends State<ParamsPage> {
     'vad_max_speech_duration_s': _double('vad_max_speech', 30),
     'vad_min_silence_duration_ms': _int('vad_min_silence', 300),
     'vad_model': field('vad_model').text.trim(),
-    'vad_threshold': _double('vad_threshold', 0.45),
+    'vad_threshold': _double('vad_threshold', 0.30),
     'max_new_tokens': _int('max_new_tokens', 512),
     'frequency_penalty': _double('frequency_penalty', 0),
     'temperature': _double('temperature', 0),
@@ -717,6 +723,14 @@ class _ParamsPageState extends State<ParamsPage> {
     _selectedPreset = name;
     _savedDraft = jsonEncode(draft);
     _presetsNeedSave = false;
+  }
+
+  String _presetLabel(BuildContext context, String name) {
+    if (!_basePresets.contains(name)) return name;
+    final base = context.l10n.basePresetLabel(name);
+    if (name == 'haas') return '$base · Haas-ja v1.5 (默认)';
+    if (name == 'qwen3') return '$base · 已过时';
+    return base;
   }
 
   Widget _field(String name, String label, {String? hint}) =>
@@ -798,11 +812,51 @@ class _ParamsPageState extends State<ParamsPage> {
                 ..._basePresets,
                 ..._presets.keys.where((name) => !_basePresets.contains(name)),
               ],
-              labelOf: (name) => _basePresets.contains(name)
-                  ? context.l10n.basePresetLabel(name)
-                  : name,
+              labelOf: (name) => _presetLabel(context, name),
               onChanged: _switchPreset,
             ),
+            if (!_isMobile &&
+                asrPresetFamily(
+                      _selectedPreset,
+                      basePreset: _presets[_selectedPreset]?['base_preset'],
+                    ) ==
+                    'qwen3')
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.12),
+                    border: Border.all(
+                      color: Colors.amber.withValues(alpha: 0.45),
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: Colors.amber.shade800,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Qwen3 预设已过时，仅保留旧版兼容；Windows 端默认推荐使用 haas（Haas-ja v1.5）。',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.amber.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             if (_basePresets.contains(_selectedPreset))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),

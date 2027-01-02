@@ -6,10 +6,10 @@ import 'dart_engine_client.dart';
 import 'python_engine_client.dart';
 
 const List<String> desktopFallbackAsrBackends = [
-  'qwen3-1.7b',
   'haas',
   'haas-ja-v1.5',
   'whisper',
+  'qwen3-1.7b',
 ];
 
 const List<String> mobileFallbackAsrBackends = [

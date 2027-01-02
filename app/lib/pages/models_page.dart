@@ -58,7 +58,7 @@ class _ModelsPageState extends State<ModelsPage> {
     asrModel = TextEditingController(text: '${asr['model'] ?? ''}');
     asrAligner = TextEditingController(text: '${asr['aligner'] ?? ''}');
     asrBackend = TextEditingController(
-      text: '${asr['backend'] ?? (EngineClient.useDartEngine ? 'kanaria' : 'qwen3-1.7b')}',
+      text: '${asr['backend'] ?? (EngineClient.useDartEngine ? 'kanaria' : 'haas')}',
     );
     asrLang = TextEditingController(
       text: '${s['source_lang'] ?? asr['language'] ?? 'ja'}',
@@ -100,7 +100,7 @@ class _ModelsPageState extends State<ModelsPage> {
     final loaded = <String, dynamic>{
       'asrModel': '${asr['model'] ?? ''}',
       'asrAligner': '${asr['aligner'] ?? ''}',
-      'asrBackend': '${asr['backend'] ?? (EngineClient.useDartEngine ? 'kanaria' : 'qwen3-1.7b')}',
+      'asrBackend': '${asr['backend'] ?? (EngineClient.useDartEngine ? 'kanaria' : 'haas')}',
       'asrLang': '${s['source_lang'] ?? asr['language'] ?? 'ja'}',
       'llamaModel': '${s['llama_model'] ?? ''}',
       'llamaCtxSize': '${s['llama_ctx_size'] ?? ''}',
@@ -359,6 +359,12 @@ class _ModelsPageState extends State<ModelsPage> {
     return const {'haas', 'haas-ja', 'haas-asr'}.contains(backend);
   }
 
+  bool _isQwen3Selected() {
+    final backend = asrBackend.text.trim().toLowerCase();
+    if (backend == 'qwen3' || backend == 'qwen3-1.7b') return true;
+    return asrModel.text.trim().toLowerCase().contains('qwen3');
+  }
+
   String _sherpaStatusText() {
     final modelCount = _ids(_asr['sherpa_models']).length;
     final vadPath = '${_asr['sherpa_vad_model'] ?? ''}'.trim();
@@ -501,17 +507,17 @@ class _ModelsPageState extends State<ModelsPage> {
   }
 
   static const _desktopAsrBackendOptions = [
-    'qwen3-1.7b',
     'haas',
     'haas-ja-v1.5',
     'whisper',
+    'qwen3-1.7b',
   ];
 
   static const _desktopAsrBackendLabels = {
-    'qwen3-1.7b': 'qwen3-1.7b · CrispASR Qwen3',
-    'haas': 'haas · CrispASR Haas-ja (GGUF)',
-    'haas-ja-v1.5': 'haas-ja-v1.5 · sherpa-onnx Haas-ja',
+    'haas': 'haas · CrispASR Haas-ja v1.5 (GGUF · 默认推荐)',
+    'haas-ja-v1.5': 'haas-ja-v1.5 · sherpa-onnx Haas-ja v1.5',
     'whisper': 'whisper · CrispASR Whisper',
+    'qwen3-1.7b': 'qwen3-1.7b · CrispASR Qwen3 (已过时)',
   };
 
   static const _asrSourceLangOptions = ['ja', 'zh', 'en', 'auto'];
@@ -590,13 +596,50 @@ class _ModelsPageState extends State<ModelsPage> {
                 KtComboField(
                   controller: asrBackend,
                   label: 'backend',
-                  hint: EngineClient.useDartEngine ? 'kanaria' : 'qwen3-1.7b',
+                  hint: EngineClient.useDartEngine ? 'kanaria' : 'haas',
                   options: asrBackendOptions,
                   labels: EngineClient.useDartEngine
                       ? null
                       : _desktopAsrBackendLabels,
                   onChanged: (_) => setState(() {}),
                 ),
+                if (!EngineClient.useDartEngine && _isQwen3Selected())
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.12),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.45),
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 16,
+                            color: Colors.amber.shade800,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Qwen3 模型已过时，仅保留旧版兼容；Windows 端默认推荐使用 Haas-ja v1.5（backend: haas）。',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.amber.shade900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 KtComboField(
                   controller: asrLang,
                   label: context.l10n.sourceLanguage,
